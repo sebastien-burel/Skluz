@@ -12,6 +12,7 @@
 		5A5C0C012FD0000100000021 /* net.haruni.skluzd.plist in Copy LaunchDaemon */ = {isa = PBXBuildFile; fileRef = 5A5C0C012FD0000100000020 /* net.haruni.skluzd.plist */; };
 		5A5C0C012FD0000100000022 /* skluzd in Embed skluzd */ = {isa = PBXBuildFile; fileRef = 5A5C0C012FD0000100000011 /* skluzd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		5A5C0C012FD0000100000035 /* SkluzCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A5C0C012FD0000100000036 /* SkluzCore */; };
+		5A5C0C012FD0000100000041 /* SkluzMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 5A5C0C012FD0000100000040 /* SkluzMCP */; };
 		5A5C0C012FD000010000003A /* skluz in Embed skluz CLI */ = {isa = PBXBuildFile; fileRef = 5A5C0C012FD0000100000031 /* skluz */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -125,6 +126,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A5C0C012FD0000100000003 /* SkluzCore in Frameworks */,
+				5A5C0C012FD0000100000041 /* SkluzMCP in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -220,6 +222,7 @@
 			name = Skluz;
 			packageProductDependencies = (
 				5A5C0C012FD0000100000002 /* SkluzCore */,
+				5A5C0C012FD0000100000040 /* SkluzMCP */,
 			);
 			productName = Skluz;
 			productReference = 32473A1D2FB8753600D208A0 /* Skluz.app */;
@@ -868,6 +871,10 @@
 		5A5C0C012FD0000100000036 /* SkluzCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SkluzCore;
+		};
+		5A5C0C012FD0000100000040 /* SkluzMCP */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SkluzMCP;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

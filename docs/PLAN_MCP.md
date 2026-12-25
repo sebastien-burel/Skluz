@@ -52,10 +52,10 @@ TyKaoz (bac à sable)                    Skluz.app (session de l'utilisateur)
 
 - **`SkluzMCP`** : nouvelle cible du package `SkluzCore/`, sans dépendance externe, liée à la **seule app**. Ni `skluzd` ni la CLI ne la lient : aucun code réseau n'entre dans le processus root.
 - **`TunnelControlling`** : protocole Swift, seule porte entre le serveur et le reste (état des deux modes, journal, démarrer, arrêter, relancer). Le serveur ne voit ni `DaemonClient` ni `TunnelStore`.
-- **`MCPController`**, dans l'app : implémente cette façade avec `TunnelsViewModel` et `SystemTunnelsModel`, démarre et arrête le serveur.
+- **`MCPController`**, dans l'app : démarre et arrête le serveur. Dans le même fichier, `AppTunnels` réalise cette façade avec `TunnelsViewModel` et `SystemTunnelsModel`.
 - **Protocole** : révision MCP 2026-07-28, sans état, celle que TyKaoz essaie en premier. Écrit à la main, réponses JSON simples, sans flux SSE. Le SDK Swift officiel ne fournit pas l'écoute HTTP et ferait entrer des dépendances dans un projet qui n'en a aucune.
 - **Réglages** : `~/Library/Application Support/Skluz/mcp.json` (`600`), écrit de façon atomique : version, activé, niveau d'accès, port, empreinte du jeton et date de création.
-- **Port** : 8820, modifiable dans le fichier seulement. TyKaoz utilise déjà 8817 et 8818.
+- **Port** : 8820, modifiable dans le fichier seulement, en restant sous 49152. Au-delà, macOS attribue les ports aux connexions sortantes : un numéro déjà utilisé par l'une d'elles, même sur une autre adresse, est refusé à l'écoute. TyKaoz utilise déjà 8817 et 8818.
 
 ### Réponses du serveur
 
@@ -182,6 +182,8 @@ Dépôts KaozKit et TyKaoz, selon leurs propres règles de travail.
 **FAIL** : une adresse `http://` hors boucle locale est acceptée, ou le jeton passe par un proxy.
 
 ## Phase 2 — Skluz : serveur, jeton, réglages et `list_tunnels`
+
+> Codée et vérifiée le 2026-12-25, puis essayée dans TyKaoz avec les vrais tunnels, sur une version signée Developer ID. Première réponse en 17 ms après dix minutes sans appel ; macOS n'a pas endormi l'app pendant cet essai.
 
 **Tâches**
 - Cibles `SkluzMCP` et `SkluzMCPTests` dans `SkluzCore/Package.swift` ; produit lié à l'app seule.

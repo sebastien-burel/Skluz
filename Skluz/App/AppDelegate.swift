@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         logStore: logStore
     )
     private let systemModel = SystemTunnelsModel()
+    private lazy var mcp = MCPController(session: viewModel, system: systemModel)
     private var menuBarController: MenuBarController?
     private var updateWatch: DispatchSourceFileSystemObject?
 
@@ -33,11 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func start() {
-        menuBarController = MenuBarController(viewModel: viewModel, system: systemModel)
+        menuBarController = MenuBarController(viewModel: viewModel, system: systemModel, mcp: mcp)
         systemModel.startPolling()
         updateWatch = DaemonManager.relaunchWhenReplaced()
-        Task { [viewModel] in
+        Task { [viewModel, mcp] in
             await viewModel.load()
+            // Then only: an assistant asking sooner would read an empty list.
+            await mcp.start()
         }
     }
 
@@ -58,7 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let runner = self.runner
-        Task { @MainActor in
+        Task { @MainActor [mcp] in
+            await mcp.stop()
             await runner.stopAll()
             NSApp.reply(toApplicationShouldTerminate: true)
         }

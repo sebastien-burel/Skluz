@@ -10,12 +10,14 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
 
     private let viewModel: TunnelsViewModel
     private let system: SystemTunnelsModel
+    private let mcp: MCPController
 
-    init(viewModel: TunnelsViewModel, system: SystemTunnelsModel) {
+    init(viewModel: TunnelsViewModel, system: SystemTunnelsModel, mcp: MCPController) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         popover = NSPopover()
         self.viewModel = viewModel
         self.system = system
+        self.mcp = mcp
         super.init()
         configurePopover()
         configureButton()
@@ -31,7 +33,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        let root = MenuBarPopoverView(viewModel: viewModel, system: system) { [weak self] isOpen in
+        let root = MenuBarPopoverView(viewModel: viewModel, system: system, mcp: mcp) { [weak self] isOpen in
             self?.isSheetOpen = isOpen
         }
         popover.contentViewController = NSHostingController(rootView: root)

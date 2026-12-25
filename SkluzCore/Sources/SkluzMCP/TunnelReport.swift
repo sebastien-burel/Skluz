@@ -1,0 +1,140 @@
+import Foundation
+import SkluzCore
+
+/// What the commands answer: a verdict, then the facts. Names and errors come
+/// from the user or from a server: they are data, bounded and cleaned
+/// (`docs/PLAN_MCP.md`, security constraint 7).
+enum TunnelReport {
+    static let maxLine = 500
+    static let maxText = 20_000
+
+    static func list(_ overview: TunnelOverview, now: Date = Date()) -> String {
+        let tunnels = overview.tunnels
+        let up = tunnels.filter { $0.status.phase == .up }.count
+        let count = switch tunnels.count {
+        case 0: "Aucun tunnel."
+        case 1: "1 tunnel, \(up) actif."
+        default: "\(tunnels.count) tunnels, \(up) actif\(up > 1 ? "s" : "")."
+        }
+        return bounded(["\(count) \(describe(overview.service))"] + tunnels.map { "- " + describe($0, now: now) })
+    }
+
+    private static func describe(_ service: TunnelOverview.Service) -> String {
+        switch service {
+        case .disabled:
+            "Service système non activé."
+        case .unreachable(let reason):
+            "Les tunnels Système manquent à cette liste.\(sentence(reason ?? "Service système injoignable"))"
+        case .running(let version, nil):
+            "Service système \(version) en marche."
+        case .running(let version, let problem?):
+            "Service système \(version) en marche, mais sa configuration est refusée : aucun tunnel Système "
+                + "n'est lancé.\(sentence(problem))"
+        }
+    }
+
+    private static func describe(_ tunnel: TunnelSnapshot, now: Date) -> String {
+        let status = tunnel.status
+        var text = "\(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(route(tunnel))."
+        if status.reconnections > 0 {
+            text += " \(status.reconnections) reconnexion\(status.reconnections > 1 ? "s" : "")."
+        }
+        if let error = status.forwardError ?? status.lastError {
+            text += " Dernière erreur :\(sentence(error))"
+        }
+        return text
+    }
+
+    static func modeName(_ mode: TunnelMode) -> String {
+        switch mode {
+        case .session: "Session"
+        case .system:  "Système"
+        }
+    }
+
+    private static func state(_ status: TunnelStatus, now: Date) -> String {
+        switch status.phase {
+        case .up:             "actif" + (status.since.map { " depuis \(StatusReport.uptime(from: $0, to: now))" } ?? "")
+        case .starting:       "en cours de démarrage"
+        case .reconnecting:   "en reconnexion"
+        case .failed:         "en échec"
+        case .stopped:        status.enabled ? "arrêté" : "désactivé"
+        case .hostKeyUnknown: "bloqué, la clé d'hôte du serveur reste à approuver dans Skluz"
+        case .hostKeyChanged: "bloqué, la clé d'hôte du serveur a changé : attaque possible, ne rien approuver "
+                                + "avant de savoir pourquoi"
+        }
+    }
+
+    private static func route(_ tunnel: TunnelSnapshot) -> String {
+        let listen = "\(bracketed(tunnel.listenAddress)):\(tunnel.status.localPort)"
+        let destination = "\(bracketed(tunnel.destinationHost)):\(tunnel.destinationPort)"
+        return switch tunnel.type {
+        case .localForward:  "\(listen) vers \(destination), par \(tunnel.server)"
+        case .remoteForward: "Port \(tunnel.status.localPort) de \(tunnel.server) vers \(destination) côté Mac"
+        case .dynamic:       "Proxy SOCKS sur \(listen), par \(tunnel.server)"
+        }
+    }
+
+    private static func bracketed(_ host: String) -> String {
+        host.contains(":") ? "[\(host)]" : host
+    }
+
+    /// `text` as a sentence of its own, a space before it.
+    private static func sentence(_ text: String?) -> String {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return "" }
+        return " " + text + (text.hasSuffix(".") ? "" : ".")
+    }
+
+    /// One line per item, whatever they contain.
+    static func bounded(_ lines: [String]) -> String {
+        let text = lines.map { cut(StatusReport.sanitize($0), to: maxLine) }.joined(separator: "\n")
+        return cut(text, to: maxText)
+    }
+
+    private static func cut(_ text: String, to length: Int) -> String {
+        text.count <= length ? text : text.prefix(length - 1) + "…"
+    }
+}
+
+/// Finds the tunnel an assistant names (`docs/PLAN_MCP.md`, « Désigner un
+/// tunnel »): by its name, since the approval card shows the arguments as they
+/// are, or by its identifier when a name is shared.
+enum TunnelLookup {
+    enum Failure: Error, Equatable, LocalizedError {
+        case unknown(String, names: [String])
+        case ambiguous(String, choices: [String])
+
+        var errorDescription: String? {
+            switch self {
+            case .unknown(let name, let names) where names.isEmpty:
+                "Aucun tunnel ne s'appelle « \(name) » : Skluz n'en a aucun."
+            case .unknown(let name, let names):
+                "Aucun tunnel ne s'appelle « \(name) ». Tunnels existants : \(names.joined(separator: ", "))."
+            case .ambiguous(let name, let choices):
+                "Plusieurs tunnels s'appellent « \(name) ». Donner l'identifiant à la place du nom : "
+                    + "\(choices.joined(separator: " ; "))."
+            }
+        }
+    }
+
+    static func find(_ designation: String, in tunnels: [TunnelSnapshot]) throws -> TunnelSnapshot {
+        if let id = UUID(uuidString: designation), let tunnel = tunnels.first(where: { $0.status.id == id }) {
+            return tunnel
+        }
+        let matches = tunnels.filter { key($0.status.name) == key(designation) }
+        guard let first = matches.first else {
+            throw Failure.unknown(designation, names: tunnels.map(\.status.name))
+        }
+        guard matches.count == 1 else {
+            throw Failure.ambiguous(designation, choices: matches.map {
+                "\(TunnelReport.modeName($0.mode)) = \($0.status.id.uuidString)"
+            })
+        }
+        return first
+    }
+
+    private static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
+    }
+}

@@ -4,6 +4,7 @@ import SkluzCore
 struct MenuBarPopoverView: View {
     let viewModel: TunnelsViewModel
     let system: SystemTunnelsModel
+    let mcp: MCPController
     var onSheetPresentationChange: (Bool) -> Void = { _ in }
     @State private var activeSheet: ActiveSheet?
 
@@ -61,7 +62,7 @@ struct MenuBarPopoverView: View {
         case .logs(let tunnel):
             LogViewerView(tunnel: tunnel, viewModel: viewModel)
         case .preferences:
-            PreferencesView(system: system) { activeSheet = .migration }
+            PreferencesView(system: system, mcp: mcp) { activeSheet = .migration }
         case .migration:
             MigrationView(sessionTunnels: viewModel.tunnels, system: system) { tunnel in
                 activeSheet = .convert(tunnel)

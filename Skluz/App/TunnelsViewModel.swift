@@ -110,6 +110,24 @@ final class TunnelsViewModel {
         await logStore.clear(id)
     }
 
+    /// In the daemon's terms: like it, only a tunnel that is not up has a last
+    /// error.
+    func status(of tunnel: TunnelConfig) async -> TunnelStatus {
+        let state = states[tunnel.id]
+        var lastError: String?
+        var reconnections = 0
+        switch state {
+        case .failed(let reason, _):
+            lastError = reason
+        case .reconnecting(let attempt):
+            lastError = await runner.lastFailure(for: tunnel.id)
+            reconnections = attempt
+        case .stopped, .starting, .running, nil:
+            break
+        }
+        return TunnelStatus(tunnel: tunnel, state: state, lastError: lastError, reconnections: reconnections)
+    }
+
     func startTunnel(_ tunnel: TunnelConfig) {
         Task { [runner] in await runner.start(tunnel) }
     }

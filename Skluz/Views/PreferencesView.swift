@@ -4,6 +4,7 @@ import SkluzCore
 
 struct PreferencesView: View {
     let system: SystemTunnelsModel
+    let mcp: MCPController
     var onOpenMigration: () -> Void = {}
     @State private var status: SMAppService.Status = LaunchAtLoginManager.status
     @State private var errorMessage: String?
@@ -180,6 +181,8 @@ struct PreferencesView: View {
                     }
                 }
 
+                MCPSection(mcp: mcp)
+
                 Section("Désinstallation") {
                     if system.canManage {
                         Button("Désinstaller Skluz…", role: .destructive) { isConfirmingUninstall = true }
@@ -293,5 +296,9 @@ struct PreferencesView: View {
 }
 
 #Preview {
-    PreferencesView(system: SystemTunnelsModel())
+    let system = SystemTunnelsModel()
+    let logStore = LogStore()
+    let session = TunnelsViewModel(store: TunnelStore(), runner: TunnelSupervisor(logStore: logStore),
+                                   configParser: SSHConfigParser(), logStore: logStore)
+    PreferencesView(system: system, mcp: MCPController(session: session, system: system))
 }
