@@ -60,6 +60,8 @@ public actor TunnelSupervisor {
         let stdoutPipe: Pipe?
         let startedAt: Date
         var monitor: Task<Void, Never>?
+
+        var isAlive: Bool { process?.isRunning ?? TunnelSupervisor.isAlive(pid) }
     }
 
     private var running: [UUID: RunningEntry] = [:]
@@ -106,6 +108,8 @@ public actor TunnelSupervisor {
         spawn(tunnel)
     }
 
+    /// On return ssh has exited and its run is forgotten: a start right after
+    /// launches the configuration it is given.
     public func stop(id: UUID) async {
         cancelReconnect(id: id)
         reconnectAttempts[id] = 0
@@ -123,33 +127,32 @@ public actor TunnelSupervisor {
         entry.monitor?.cancel()
 
         if let process = entry.process {
-            guard process.isRunning else {
-                running.removeValue(forKey: id)
-                writeRegistry()
-                return
-            }
-            process.terminate()
-            let deadline = Date().addingTimeInterval(3)
-            while process.isRunning && Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            if process.isRunning {
-                kill(process.processIdentifier, SIGKILL)
-            }
+            if process.isRunning { process.terminate() }
         } else {
             // Process adopté : pas d'objet Process, on signale par PID.
             kill(entry.pid, SIGTERM)
-            let deadline = Date().addingTimeInterval(3)
-            while Self.isAlive(entry.pid) && Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            if Self.isAlive(entry.pid) {
-                kill(entry.pid, SIGKILL)
-            }
-            running.removeValue(forKey: id)
-            emit(.stopped, for: id)
-            writeRegistry()
         }
+        if await !waitForExit(of: entry, timeout: .seconds(3)) {
+            kill(entry.pid, SIGKILL)
+            await waitForExit(of: entry, timeout: .seconds(1))
+        }
+
+        // Not left to `handleTermination`, which may come 0.5 s later: until
+        // then a start would be ignored, and the old configuration relaunched.
+        guard retire(id: id, pid: entry.pid) != nil else { return }
+        userStoppedIds.remove(id)
+        emit(.stopped, for: id)
+    }
+
+    /// Whether the ssh of `entry` exited before `timeout`.
+    @discardableResult
+    private func waitForExit(of entry: RunningEntry, timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while entry.isAlive {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
     }
 
     public func stopAll() async {
@@ -291,13 +294,13 @@ public actor TunnelSupervisor {
 
         let tunnelId = tunnel.id
         process.terminationHandler = { [weak self] proc in
-            let code = proc.terminationStatus
+            let (pid, code) = (proc.processIdentifier, proc.terminationStatus)
             Task { [weak self] in
                 // The exit can be reported before the reader got the last
                 // stderr bytes: wait for EOF so the failure reason is complete
                 // (bounded, in case another process still holds the pipe).
                 await stderr.waitUntilFinished(timeout: .milliseconds(500))
-                await self?.handleTermination(id: tunnelId, exitCode: code)
+                await self?.handleTermination(id: tunnelId, pid: pid, exitCode: code)
             }
         }
 
@@ -313,38 +316,44 @@ public actor TunnelSupervisor {
                 monitor: nil
             )
             writeRegistry()
-            let id = tunnel.id
+            let pid = process.processIdentifier
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(500))
-                await self?.confirmRunning(id: id)
+                await self?.confirmRunning(id: tunnelId, pid: pid)
             }
         } catch {
             emit(.failed(reason: error.localizedDescription, at: environment.now()), for: tunnel.id)
         }
     }
 
-    private func confirmRunning(id: UUID) {
-        guard let entry = running[id], let process = entry.process, process.isRunning else { return }
+    private func confirmRunning(id: UUID, pid: Int32) {
+        guard let entry = running[id], entry.pid == pid, entry.isAlive else { return }
         if case .starting = states[id] {
-            emit(.running(pid: process.processIdentifier, since: environment.now()), for: id)
+            emit(.running(pid: pid, since: environment.now()), for: id)
         }
     }
 
-    private func handleTermination(id: UUID, exitCode: Int32) {
-        guard let entry = running.removeValue(forKey: id) else { return }
+    /// Forgets the run of `id` if its ssh is still `pid`: what comes late from
+    /// an old ssh must not touch the one launched since.
+    private func retire(id: UUID, pid: Int32) -> RunningEntry? {
+        guard let entry = running[id], entry.pid == pid else { return nil }
+        running.removeValue(forKey: id)
         entry.stderrPipe?.fileHandleForReading.readabilityHandler = nil
         entry.stdoutPipe?.fileHandleForReading.readabilityHandler = nil
         writeRegistry()
+        return entry
+    }
 
+    private func handleTermination(id: UUID, pid: Int32, exitCode: Int32) {
+        guard let entry = retire(id: id, pid: pid) else { return }
         let stderrTail = entry.stderr?.lastLine
         finishRun(id: id, startedAt: entry.startedAt, exitCode: exitCode,
                   reason: failureReason(exitCode: exitCode, stderrTail: stderrTail))
     }
 
     /// Mort détectée par polling pour un process adopté (pas de terminationHandler).
-    private func handleAdoptedDeath(id: UUID) {
-        guard let entry = running.removeValue(forKey: id) else { return }
-        writeRegistry()
+    private func handleAdoptedDeath(id: UUID, pid: Int32) {
+        guard let entry = retire(id: id, pid: pid) else { return }
         finishRun(id: id, startedAt: entry.startedAt, exitCode: nil,
                   reason: "Connexion perdue (process ssh adopté terminé).")
     }
@@ -381,7 +390,7 @@ public actor TunnelSupervisor {
                 try? await Task.sleep(for: .seconds(2))
                 if Task.isCancelled { return }
                 if !Self.isAlive(pid) {
-                    await self?.handleAdoptedDeath(id: id)
+                    await self?.handleAdoptedDeath(id: id, pid: pid)
                     return
                 }
             }

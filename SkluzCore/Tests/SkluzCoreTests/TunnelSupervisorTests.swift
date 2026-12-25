@@ -298,6 +298,92 @@ struct TunnelSupervisorTests {
         h.observer.cancel()
     }
 
+    // MARK: - Stop, then start at once
+
+    /// The launches of a fake ssh: its PID and the forward it was given.
+    private struct LaunchLog {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SkluzLaunches-\(UUID().uuidString)")
+
+        private var lines: [[Substring]] {
+            ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.split(separator: " ") }
+        }
+        /// Local ports, in launch order.
+        var ports: [Int] { lines.compactMap { $0.last?.split(separator: ":").dropFirst().first.flatMap { Int($0) } } }
+        var lastPID: Int32? { lines.last?.first.flatMap { Int32($0) } }
+
+        /// Runs `onOldPort` for port 18000, then waits to be stopped. A child
+        /// ignores SIGTERM and keeps stderr open, as a ProxyJump's ssh may:
+        /// the exit is then handled 0.5 s late. It logs the launch (`$$` is
+        /// still the parent), so both are ready once the line is there.
+        func script(onOldPort: String) -> String {
+            """
+            while [ "$1" != -L ]; do shift; done
+            trap 'exit 0' TERM
+            (trap '' TERM; echo "$$ $2" >> '\(url.path(percentEncoded: false))'; exec sleep 10) &
+            case $2 in *:18000:*) \(onOldPort);; esac
+            wait
+            """
+        }
+    }
+
+    /// Stops a tunnel once `isReady`, starts it at once on another port, and
+    /// checks that this new ssh is the only one launched, and still followed.
+    private func checkRestart(onOldPort: String, stopWhen isReady: (LaunchLog) -> Bool) async throws {
+        let log = LaunchLog()
+        let h = try makeHarness(script: log.script(onOldPort: onOldPort), sleep: .hang)
+        let tunnel = systemTunnel()
+        await h.supervisor.start(tunnel)
+        try await waitUntil(h.recorder) { isReady(log) }
+
+        await h.supervisor.stop(id: tunnel.id)
+        #expect(await h.supervisor.states[tunnel.id] == .stopped)
+        await h.supervisor.start(tunnel.with { $0.localPort = 18002 })
+
+        // Long enough for the late end of the old ssh to be handled.
+        try await waitUntil(h.recorder, timeout: .seconds(3)) {
+            guard log.ports.last == 18002, case .running(let pid, _) = h.recorder.states.last else { return false }
+            return pid == log.lastPID
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(log.ports == [18000, 18002])
+        guard case .running(let pid, _) = await h.supervisor.states[tunnel.id] else {
+            Issue.record("The new ssh is no longer followed; states: \(h.recorder.states)")
+            await h.supervisor.stopAll()
+            return
+        }
+        #expect(pid == log.lastPID)
+        await h.supervisor.stop(id: tunnel.id)
+        #expect(!TunnelSupervisor.isAlive(pid))
+        h.observer.cancel()
+    }
+
+    @Test func startRightAfterStopRunsTheNewConfiguration() async throws {
+        try await checkRestart(onOldPort: ":") { $0.ports == [18000] }
+    }
+
+    /// ssh had exited by itself, just before the stop.
+    @Test func lateEndOfTheOldRunLeavesTheNewOneAlone() async throws {
+        try await checkRestart(onOldPort: "exit 1") { $0.lastPID.map { !TunnelSupervisor.isAlive($0) } ?? false }
+    }
+
+    /// Killed after 3 s, and really gone when `stop` returns: its local port
+    /// is free.
+    @Test func stopKillsAnSSHThatIgnoresSIGTERM() async throws {
+        let h = try makeHarness(script: "trap '' TERM; exec sleep 10", sleep: .hang)
+        let tunnel = systemTunnel()
+        await h.supervisor.start(tunnel)
+        var pid: Int32?
+        try await waitUntil(h.recorder) {
+            if case .running(let running, _) = h.recorder.states.last { pid = running }
+            return pid != nil
+        }
+
+        await h.supervisor.stop(id: tunnel.id)
+        #expect(!TunnelSupervisor.isAlive(try #require(pid)))
+        #expect(await h.supervisor.states[tunnel.id] == .stopped)
+        h.observer.cancel()
+    }
+
     // MARK: - Validation and auto-start
 
     @Test func invalidTunnelFailsWithoutSpawning() async throws {
