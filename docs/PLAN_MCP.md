@@ -34,6 +34,7 @@ Faites avec des programmes jetables, hors du dépôt. Elles fondent les choix ci
 | Une conversation survit à la relance du tunnel de son modèle | 40 relances sur 40, avec un vrai ssh et les réglages réseau de TyKaoz ; la requête suivante ouvre une connexion neuve | test de référence réalisable, TyKaoz n'exécutant les commandes qu'une fois la réponse du modèle terminée |
 | macOS accepte `http://127.0.0.1` sans exception ATS | app jetable sans exception : 200 ; `http://example.com` bloqué (-1022) | rien à ajouter à l'`Info.plist` de TyKaoz |
 | Avec un proxy HTTP, une requête vers `127.0.0.1` **passe par lui** | vérifié avec un proxy configuré sur la session ; direct avec une liste de proxies vide | session sans proxy, sinon le jeton fuit |
+| `localhost` est essayé sur `::1` avant `127.0.0.1` | 3 fois sur 3 quand un programme écoute sur chacune | les Préférences affichent `127.0.0.1` : avec `localhost`, un autre programme sur `[::1]:8820` recevrait le jeton sans que Skluz voie son port occupé |
 | `NWListener` lié à `127.0.0.1` | injoignable par l'adresse réseau du Mac ; reprise immédiate du port ; second programme refusé sur le même port | pas de `allowLocalEndpointReuse` |
 | Poids des commandes à chaque message, selon le calcul de TyKaoz | 726 jetons pour les six, 375 en lecture seule | sous le seuil de 3 000 au-delà duquel TyKaoz les charge à la demande |
 
@@ -159,6 +160,8 @@ C'est rare aujourd'hui, car ssh meurt en 2 ms environ, mais `restart_tunnel` enc
 **FAIL** : un test existant casse, ou `stop` peut attendre sans limite.
 
 ## Phase 1 — TyKaoz : accepter un connecteur de ce Mac
+
+> Codée et vérifiée le 2026-12-25, puis essayée dans l'app avec un vrai modèle.
 
 Dépôts KaozKit et TyKaoz, selon leurs propres règles de travail.
 
