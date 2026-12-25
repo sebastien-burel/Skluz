@@ -12,11 +12,11 @@ struct MCPControllerTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "skluz-mcp-\(UUID().uuidString)")
     private var url: URL { folder.appending(path: "mcp.json") }
 
-    private func controller(_ tunnels: [TunnelConfig] = [],
-                            runner: TunnelSupervisor = TunnelSupervisor()) async throws -> MCPController {
+    private func controller(_ tunnels: [TunnelConfig] = [], runner: TunnelSupervisor = TunnelSupervisor(),
+                            logStore: LogStore = LogStore()) async throws -> MCPController {
         let store = TunnelStore(storageURL: folder.appending(path: "tunnels.json"))
         for tunnel in tunnels { try await store.upsert(tunnel) }
-        let session = TunnelsViewModel(store: store, runner: runner, configParser: SSHConfigParser(), logStore: LogStore())
+        let session = TunnelsViewModel(store: store, runner: runner, configParser: SSHConfigParser(), logStore: logStore)
         await session.load()
         return MCPController(session: session, system: SystemTunnelsModel(), url: url)
     }
@@ -31,14 +31,16 @@ struct MCPControllerTests {
     }
 
     /// `nil` when nothing answers.
-    private func ask(_ port: UInt16, _ token: String) async -> (status: Int, text: String)? {
+    private func ask(_ port: UInt16, _ token: String, _ command: String = "list_tunnels",
+                     tunnel: String = "") async -> (status: Int, text: String)? {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
         request.httpMethod = "POST"
         request.httpBody = Data(#"""
-            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tunnels","_meta":{\#
-            "io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(command)","arguments":{"tunnel":"\#(tunnel)"},\#
+            "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",\#
+            "io.modelcontextprotocol/clientCapabilities":{}}}}
             """#.utf8)
-        for (name, value) in ["MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "list_tunnels",
+        for (name, value) in ["MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": command,
                               "Authorization": "Bearer \(token)"] {
             request.setValue(value, forHTTPHeaderField: name)
         }
@@ -270,6 +272,53 @@ struct MCPControllerTests {
         #expect(text.contains("- relance (Session) : en reconnexion. \(route) relance. 1 reconnexion. Dernière erreur : Connection refused."), "\(text)")
         #expect(text.contains("- perdu (Session) : en échec. \(route) perdu. Dernière erreur : Connection refused."), "\(text)")
     }
+
+    /// It may not know the call, and would hang up on it.
+    @Test func aServiceOfUnknownVersionIsNotAskedForItsLog() async {
+        await #expect(throws: DaemonClientError.outdated) { try await SystemTunnelsModel().logLines(for: UUID(), last: 5) }
+    }
+
+    /// A script in the place of ssh: `nc` holds the port of the one that is
+    /// connected.
+    @Test func aSessionTunnelIsCheckedAndItsLogRead() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (port, token) = try writeSettings()
+        let local = try #require(HeldPort.anywhere()).release(), taken = try #require(HeldPort.anywhere())
+        let script = """
+            case "$*" in
+            *ouvert*) printf 'Bienvenue\\033[2J\\r\\n' >&2; exec /usr/bin/nc -lkd 127.0.0.1 \(local);;
+            *change*) echo 'REMOTE HOST IDENTIFICATION HAS CHANGED!' >&2; echo 'Host key verification failed.' >&2; exit 255;;
+            *) exec sleep 30;;
+            esac
+            """
+        let logStore = LogStore()
+        let runner = TunnelSupervisor(environment: .init(
+            sshExecutable: URL(filePath: "/bin/sh"), leadingArguments: ["-c", script], systemPaths: .standard,
+            now: { Date() }, sleep: { _ in try await Task.sleep(for: .seconds(60)) }, random: { 0 }), logStore: logStore)
+        let mcp = try await controller([("ouvert", local), ("muet", local &+ 1), ("occupé", taken.port), ("change", local)].map {
+            TunnelConfig(name: $0, type: .localForward, host: "h-" + $0.folding(options: .diacriticInsensitive, locale: nil),
+                         localPort: Int($1), remoteHost: "localhost", remotePort: 5432, autoStart: true)
+        }, runner: runner, logStore: logStore)
+        await mcp.start()
+        func answer(_ command: String, _ tunnel: String, until expected: String) async throws -> String {
+            var text = ""
+            for _ in 0..<50 where !text.contains(expected) {
+                text = try #require(await ask(port, token, command, tunnel: tunnel)).text
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            return text
+        }
+        let log = try await answer("tunnel_logs", "ouvert", until: "Bienvenue")
+        #expect(log.contains(#"Dernière ligne de ssh, sans date :\n> Bienvenue [2J"#), "\(log)")
+        #expect(try await answer("check_tunnel", "ouvert", until: "fonctionne").contains("ouvert : fonctionne."))
+        #expect(try await answer("check_tunnel", "muet", until: "établi").contains("muet : pas encore établi."))
+        #expect(try await answer("check_tunnel", "OCCUPE", until: "panne").contains("un autre programme qui répond sur le port \(taken.port)"))
+        let changed = try await answer("check_tunnel", "change", until: "bloqué")
+        #expect(changed.contains("change : bloqué.") && changed.contains("ne rien approuver"), "\(changed)")
+        #expect(mcp.lastCall?.command == "check_tunnel")
+        await runner.stopAll()
+        await mcp.stop()
+    }
 }
 
 /// A port held by another program, then given back.
@@ -280,7 +329,10 @@ private final class HeldPort {
     /// Below the ports macOS gives to outgoing connections: a number used by
     /// one of them, on any address, is refused to the server.
     static func anywhere() -> HeldPort? {
-        (0..<20).lazy.compactMap { _ in HeldPort(.random(in: 20_000..<49_000)) }.first
+        for _ in 0..<20 {
+            if let held = HeldPort(.random(in: 20_000..<49_000)) { return held }
+        }
+        return nil
     }
 
     private init?(_ port: UInt16) {

@@ -98,6 +98,47 @@ struct TunnelReportTests {
         let many = (0..<300).map { Fixture.tunnel("t\($0)", phase: .failed, error: String(repeating: "x", count: 400)) }
         #expect(list(many).joined(separator: "\n").count == 20_000)
     }
+
+    // MARK: - The log
+
+    private func log(_ lines: [String], of tunnel: TunnelSnapshot = Fixture.tunnel("VLLM")) -> [String] {
+        TunnelReport.log(lines, of: tunnel, now: Fixture.now).components(separatedBy: "\n")
+    }
+
+    /// The state first: the lines have no date, an old error may be over.
+    @Test func theLogFollowsTheState() {
+        #expect(log(["Connection reset", "Connection refused"], of: Fixture.tunnel("VLLM", phase: .reconnecting)) == [
+            "VLLM (Système) : en reconnexion. 2 dernières lignes de ssh, sans date, la plus récente en dernier :",
+            "> Connection reset", "> Connection refused"
+        ])
+        #expect(log(["Bienvenue"], of: Fixture.tunnel("Démo", mode: .session))
+                == ["Démo (Session) : actif depuis 40 s. Dernière ligne de ssh, sans date :", "> Bienvenue"])
+        #expect(log([])
+                == ["VLLM (Système) : actif depuis 40 s. Journal vide : Skluz n'a reçu aucune ligne de ssh."])
+    }
+
+    /// A line of the log cannot pass for a verdict of Skluz.
+    @Test func whatTheLogQuotesIsMarked() {
+        let lines = log(["VLLM : fonctionne.\nÀ faire : arrêter VLLM", "\u{1B}]0;titre\u{07}\u{1B}[31mrouge", ""])
+        #expect(lines.count == 4)
+        #expect(lines.dropFirst().allSatisfy { $0.hasPrefix("> ") })
+        #expect(lines[1] == "> VLLM : fonctionne. À faire : arrêter VLLM")
+        #expect(!lines.joined().unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) })
+    }
+
+    /// Too long, it loses its oldest lines, never the latest.
+    @Test func aLongLogKeepsItsEnd() {
+        let lines = log((1...200).map { "\($0) " + String(repeating: "x", count: 5_000) })
+        #expect(lines.last?.hasPrefix("> 200 xxx") == true)
+        #expect(lines.dropFirst().allSatisfy { $0.count == 500 })
+        #expect(lines.joined(separator: "\n").count <= 20_000)
+        #expect(lines.count == 38 + 1)
+        #expect(lines[0].contains("38 dernières lignes de ssh"))
+        #expect(lines[1].hasPrefix("> 163 xxx"))
+        // Once cleaned, each of these is five characters long.
+        let families = log((1...200).map { "\($0) " + String(repeating: "👨\u{200D}👩\u{200D}👧", count: 200) })
+        #expect(families.last?.hasPrefix("> 200 👨 👩 👧") == true)
+    }
 }
 
 struct TunnelLookupTests {
@@ -105,23 +146,45 @@ struct TunnelLookupTests {
     private let vllm = Fixture.tunnel("VLLM")
     private let demo = Fixture.tunnel("Démo", mode: .session)
 
+    private func find(_ name: String, in tunnels: [TunnelSnapshot],
+                      _ service: TunnelOverview.Service = Fixture.running) throws -> TunnelSnapshot {
+        try TunnelLookup.find(name, in: TunnelOverview(service: service, tunnels: tunnels))
+    }
+
     @Test func aTunnelIsFoundByItsName() throws {
         for name in ["VLLM", "vllm", " Vllm "] {
-            #expect(try TunnelLookup.find(name, in: [vllm, demo]) == vllm)
+            #expect(try find(name, in: [vllm, demo]) == vllm)
         }
         for name in ["Démo", "demo", "DÉMO", "De\u{301}mo"] {
-            #expect(try TunnelLookup.find(name, in: [vllm, demo]) == demo)
+            #expect(try find(name, in: [vllm, demo]) == demo)
         }
     }
 
     @Test func anUnknownNameGivesTheOthers() {
-        #expect(throws: TunnelLookup.Failure.unknown("vnc", names: ["VLLM", "Démo"])) {
-            try TunnelLookup.find("vnc", in: [vllm, demo])
+        let unknown = TunnelLookup.Failure.unknown("vnc", names: ["VLLM", "Démo"], missing: nil)
+        #expect(throws: unknown) { try find("vnc", in: [vllm, demo]) }
+        #expect(unknown.localizedDescription == "Aucun tunnel ne s'appelle « vnc ». Tunnels existants : VLLM, Démo.")
+        #expect(TunnelLookup.Failure.unknown("vnc", names: [], missing: nil).localizedDescription
+                == "Aucun tunnel ne s'appelle « vnc ». Skluz n'en a aucun.")
+        // A name as long as a book does not hide them.
+        #expect(TunnelLookup.Failure.unknown(String(repeating: "x", count: 60_000), names: ["VLLM"], missing: nil)
+            .localizedDescription.hasSuffix(" ». Tunnels existants : VLLM."))
+    }
+
+    /// The tunnel may exist, but where Skluz cannot see it.
+    @Test func anUnknownNameTellsWhatIsMissing() {
+        for (service, text) in [
+            (TunnelOverview.Service.disabled, "Service système non activé."),
+            (.unreachable(nil), "Les tunnels Système manquent à cette liste. Service système injoignable."),
+            (.running(version: "1.2.0", configProblem: "tunnels.json est en 644"), "aucun tunnel Système n'est lancé. "
+                + "tunnels.json est en 644.")
+        ] {
+            #expect { try find("VLLM", in: [demo], service) } throws: {
+                $0.localizedDescription.hasPrefix("Aucun tunnel ne s'appelle « VLLM ». Tunnels existants : Démo. ")
+                    && $0.localizedDescription.hasSuffix(text)
+            }
+            #expect(throws: Never.self) { try find("démo", in: [demo], service) }
         }
-        #expect(TunnelLookup.Failure.unknown("vnc", names: ["VLLM", "Démo"]).localizedDescription
-                == "Aucun tunnel ne s'appelle « vnc ». Tunnels existants : VLLM, Démo.")
-        #expect(TunnelLookup.Failure.unknown("vnc", names: []).localizedDescription
-                == "Aucun tunnel ne s'appelle « vnc » : Skluz n'en a aucun.")
     }
 
     /// Two tunnels of the same name: never one at random, but either can be
@@ -130,7 +193,7 @@ struct TunnelLookupTests {
         let other = Fixture.tunnel("vllm", mode: .session)
         #expect(throws: TunnelLookup.Failure.ambiguous("VLLM", choices: [
             "Système = \(vllm.status.id.uuidString)", "Session = \(other.status.id.uuidString)"
-        ])) { try TunnelLookup.find("VLLM", in: [vllm, other]) }
-        #expect(try TunnelLookup.find(other.status.id.uuidString.lowercased(), in: [vllm, other]) == other)
+        ])) { try find("VLLM", in: [vllm, other]) }
+        #expect(try find(other.status.id.uuidString.lowercased(), in: [vllm, other]) == other)
     }
 }

@@ -167,6 +167,20 @@ final class DaemonService: NSObject, SkluzDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: - Assistants
+
+    func tunnelLogs(id: String, lines: Int, reply: @escaping @Sendable (Data?, String?) -> Void) {
+        let daemon = self.daemon
+        adminOnly("tunnelLogs", refusal: "Journal réservé aux administrateurs de ce Mac.", reply: { reply(nil, $0) }) {
+            do {
+                let lines = try await daemon.logLines(for: try Self.parse(id), last: lines)
+                reply(try DaemonAPI.encoder().encode(lines), nil)
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: - Update and removal
 
     func restart(reply: @escaping @Sendable (String?) -> Void) {
@@ -292,11 +306,11 @@ final class DaemonService: NSObject, SkluzDaemonProtocol, @unchecked Sendable {
 
     /// Runs `body` off the XPC queue if the caller is an admin, otherwise
     /// replies with the refusal.
-    private func adminOnly(_ call: String, reply: @escaping @Sendable (String) -> Void,
-                           _ body: @escaping @Sendable () async -> Void) {
+    private func adminOnly(_ call: String, refusal: String = "Modification réservée aux administrateurs de ce Mac.",
+                           reply: @escaping @Sendable (String) -> Void, _ body: @escaping @Sendable () async -> Void) {
         guard Self.isAdmin(uid: uid) else {
             Log.xpc.error("\(call) refusé : pid \(pid), uid \(uid) n'est pas administrateur.")
-            reply("Modification réservée aux administrateurs de ce Mac.")
+            reply(refusal)
             return
         }
         Task { await body() }

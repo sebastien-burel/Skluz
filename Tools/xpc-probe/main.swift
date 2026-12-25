@@ -8,6 +8,7 @@ import Foundation
 //   probe upsert <tunnel.json> | delete <id> | enable <id> on|off
 //   probe keys | genkey <name> | importkey <name> <private-key-file>
 //   probe hostkeys <host> <port> | trust <host> <port> <type> <base64>
+//   probe logs <id> <lines>
 
 func output(_ value: some Encodable) throws {
     let encoder = DaemonAPI.encoder()
@@ -50,6 +51,9 @@ do {
         try await client.trustHostKey(HostKey(type: arguments[3], key: arguments[4], fingerprint: ""),
                                       host: arguments[1], port: Int(arguments[2]) ?? 0)
         print("ok")
+    case "logs" where arguments.count == 3:
+        try output(try await client.tunnelLogs(id: UUID(uuidString: arguments[1]) ?? UUID(),
+                                               lines: Int(arguments[2]) ?? 0))
     default:
         FileHandle.standardError.write(Data("usage: see Tools/xpc-probe/main.swift\n".utf8))
         exit(EX_USAGE)

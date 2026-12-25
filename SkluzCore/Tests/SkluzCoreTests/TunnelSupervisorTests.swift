@@ -47,7 +47,8 @@ struct TunnelSupervisorTests {
 
     /// `timeScale` speeds up the supervisor's clock, so that a fake ssh living
     /// 0.5 s real counts as 50 s of uptime.
-    private func makeHarness(script: String, sleep: SleepBehavior, timeScale: Double = 1) throws -> Harness {
+    private func makeHarness(script: String, sleep: SleepBehavior, timeScale: Double = 1,
+                             logStore: LogStore? = nil) throws -> Harness {
         let recorder = Recorder()
         let start = Date()
         let environment = TunnelSupervisor.Environment(
@@ -64,7 +65,7 @@ struct TunnelSupervisorTests {
             },
             random: { 0.5 }
         )
-        let supervisor = TunnelSupervisor(environment: environment)
+        let supervisor = TunnelSupervisor(environment: environment, logStore: logStore)
         let observer = Task {
             for await change in supervisor.stateChanges {
                 recorder.record(change: change)
@@ -296,6 +297,107 @@ struct TunnelSupervisorTests {
         #expect(refusal?.line == "channel 2: open failed: administratively prohibited: open failed")
         await h.supervisor.stopAll()
         h.observer.cancel()
+    }
+
+    // MARK: - What the user is told
+
+    private func status(_ h: Harness, _ tunnel: TunnelConfig) async -> TunnelStatus {
+        await h.supervisor.status(of: tunnel, state: h.supervisor.states[tunnel.id],
+                                  lastError: h.supervisor.lastFailure(for: tunnel.id), reconnections: 0)
+    }
+
+    @Test func refusedForwardsAreExplainedAndCounted() async throws {
+        let h = try makeHarness(script: """
+            echo 'channel 2: open failed: connect failed: No route to host' >&2; echo 'Bienvenue' >&2; sleep 0.2
+            echo 'channel 2: open failed: connect failed: Connection refused' >&2; exec sleep 60
+            """, sleep: .fast)
+        for tunnel in [systemTunnel(), sessionTunnel(autoRestart: false)] {
+            let deadline = ContinuousClock.now + .seconds(10)
+            await h.supervisor.start(tunnel)
+            var told = await status(h, tunnel)
+            while told.phase != .up || told.forwardErrors != 2, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+                told = await status(h, tunnel)
+            }
+            #expect(told.forwardErrors == 2)
+            #expect(told.forwardError
+                    == "Aucun service n'écoute sur localhost:80 côté serveur : les connexions au tunnel échouent.")
+        }
+        // Through a SOCKS proxy, it is one site among others that is refused.
+        var proxy = sessionTunnel(autoRestart: false)
+        proxy.type = .dynamic
+        await h.supervisor.start(proxy)
+        while await status(h, proxy).phase != .up { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await h.supervisor.forwardFailure(for: proxy.id) != nil)
+        #expect(await status(h, proxy).forwardError == nil)
+        #expect(await status(h, proxy).forwardErrors == nil)
+        await h.supervisor.stopAll()
+        h.observer.cancel()
+    }
+
+    /// In Session mode too: a changed key looks like any failure, and the user
+    /// must know why before anything is approved.
+    @Test func aChangedHostKeyIsRecognised() async throws {
+        let store = LogStore()
+        let h = try makeHarness(script: """
+            echo '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @' >&2
+            echo 'Host key verification failed.' >&2; exit 255
+            """, sleep: .hang, logStore: store)
+        for tunnel in [systemTunnel(), sessionTunnel(autoRestart: false)] {
+            await h.supervisor.start(tunnel)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while await status(h, tunnel).phase != .hostKeyChanged, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(await status(h, tunnel).phase == .hostKeyChanged)
+            await h.supervisor.stop(id: tunnel.id)
+        }
+        h.observer.cancel()
+    }
+
+    @Test func theAwaitedAttemptIsTold() {
+        #expect(TunnelStatus(tunnel: systemTunnel(), state: .reconnecting(attempt: 3), lastError: nil, reconnections: 9).attempt == 3)
+        #expect(TunnelStatus(tunnel: systemTunnel(), state: .starting, lastError: nil, reconnections: 9).attempt == nil)
+    }
+
+    /// `nc` in the place of an ssh that is connected: it holds the port. On the
+    /// other loopback address, or not yet connected, it does not.
+    @Test func onlyThePortHeldBySSHCounts() async throws {
+        var tunnel = sessionTunnel(autoRestart: false)
+        tunnel.localPort = .random(in: 20_000..<49_000)
+        for (script, address, expected) in [
+            ("exec /usr/bin/nc -l 127.0.0.1 \(tunnel.localPort)", nil, true),
+            ("exec /usr/bin/nc -l 0.0.0.0 \(tunnel.localPort)", nil, true),
+            ("exec /usr/bin/nc -l ::1 \(tunnel.localPort)", "::1", true),
+            ("exec /usr/bin/nc -l ::1 \(tunnel.localPort)", nil, false),
+            ("exec /usr/bin/nc -l 127.0.0.1 \(tunnel.localPort - 1)", nil, false),
+            ("exec sleep 60", nil, false)
+        ] as [(String, String?, Bool)] {
+            tunnel.localBindAddress = address
+            let h = try makeHarness(script: script, sleep: .hang)
+            await h.supervisor.start(tunnel)
+            try await waitUntil(h.recorder) { if case .running? = h.recorder.states.last { true } else { false } }
+            #expect(await status(h, tunnel).listening == expected, "\(script)")
+            await h.supervisor.stop(id: tunnel.id)
+            #expect(await status(h, tunnel).listening == nil)
+            h.observer.cancel()
+        }
+    }
+
+    /// The processes of root say nothing to a user: unknown is not « no ».
+    @Test func whatCannotBeReadIsUnknown() {
+        #expect(TunnelSupervisor.isListening(pid: 1, address: "127.0.0.1", port: 80) == nil)
+        #expect(TunnelSupervisor.isListening(pid: getpid(), address: "mac.local", port: 80) == nil)
+        #expect(TunnelSupervisor.isListening(pid: getpid(), address: "127.0.0.1", port: 1) == false)
+    }
+
+    @Test func aTunnelIsReachedOnThisMac() {
+        for (bind, address) in [(nil, "127.0.0.1"), ("localhost", "127.0.0.1"), ("*", "127.0.0.1"), ("0.0.0.0", "127.0.0.1"),
+                                ("::", "::1"), ("::1", "::1"), ("192.168.1.20", "192.168.1.20")] as [(String?, String)] {
+            #expect(systemTunnel().with { $0.localBindAddress = bind }.localAddress == address)
+        }
+        #expect(sessionTunnel(autoRestart: false).with { $0.type = .dynamic }.localAddress == "127.0.0.1")
+        #expect(sessionTunnel(autoRestart: false).with { $0.type = .remoteForward }.localAddress == nil)
     }
 
     // MARK: - Stop, then start at once

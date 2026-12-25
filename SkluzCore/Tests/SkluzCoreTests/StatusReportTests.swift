@@ -140,6 +140,35 @@ struct CommandLineLinkTests {
     }
 }
 
+struct TunnelStatusTests {
+    /// The app and the daemon are not always of the same version.
+    @Test func olderDaemonsAreUnderstood() throws {
+        var status = TunnelStatus(id: UUID(), name: "VLLM", localPort: 8000, phase: .up, pid: 1, since: nil, lastError: nil,
+                                  reconnections: 2)
+        status.forwardError = "refusé"
+        let older = try DaemonAPI.encoder().encode(status)
+        #expect(!String(decoding: older, as: UTF8.self).contains("listening"))
+        #expect(try DaemonAPI.decoder().decode(TunnelStatus.self, from: older) == status)
+
+        status.forwardErrors = 12
+        status.listening = false
+        status.attempt = 4
+        #expect(try DaemonAPI.decoder().decode(TunnelStatus.self, from: DaemonAPI.encoder().encode(status)) == status)
+    }
+}
+
+struct LogStoreTests {
+    /// The count comes from outside the daemon.
+    @Test func theLatestLinesAreGiven() async {
+        let store = LogStore(), id = UUID()
+        for line in 1...5 { await store.append("\(line)", for: id) }
+        #expect(await store.lines(for: id, last: 2) == ["4", "5"])
+        #expect(await store.lines(for: id, last: 9).count == 5)
+        for count in [0, -1, Int.min] { #expect(await store.lines(for: id, last: count).isEmpty) }
+        #expect(await store.lines(for: UUID(), last: 2).isEmpty)
+    }
+}
+
 struct ForwardFailureTests {
     @Test func messagesAreActionable() {
         #expect(ForwardFailure.isForwardFailure("channel 3: open failed: connect failed: Connection refused"))
@@ -149,5 +178,9 @@ struct ForwardFailureTests {
         #expect(ForwardFailure.message(for: "channel 3: open failed: connect failed: Connection refused",
                                        remoteHost: "localhost", remotePort: 8888)
                 == "Aucun service n'écoute sur localhost:8888 côté serveur : les connexions au tunnel échouent.")
+        // The machine behind the server is off, or unknown there: no service to start.
+        #expect(ForwardFailure.message(for: "channel 3: open failed: connect failed: No route to host",
+                                       remoteHost: "db.interne", remotePort: 5432)
+                == "Le serveur n'arrive pas à joindre db.interne:5432 : No route to host.")
     }
 }

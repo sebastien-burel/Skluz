@@ -21,6 +21,11 @@ public actor LogStore {
         buffers[id] ?? []
     }
 
+    /// The `count` latest, none if it is negative.
+    public func lines(for id: UUID, last count: Int) -> [String] {
+        Array(lines(for: id).suffix(max(count, 0)))
+    }
+
     public func clear(_ id: UUID) {
         buffers.removeValue(forKey: id)
     }

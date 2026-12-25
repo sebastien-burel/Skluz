@@ -45,6 +45,9 @@ struct OrphanAdoptionTests {
             return
         }
         #expect(pid == orphan.processIdentifier)
+        // Its errors are lost: how many connections it was refused is unknown.
+        let status = await supervisor.status(of: tunnel, state: supervisor.states[tunnel.id], lastError: nil, reconnections: 0)
+        #expect(status.phase == .up && status.forwardErrors == nil && status.listening == false)
 
         await supervisor.stop(id: tunnel.id)
         #expect(!TunnelSupervisor.isAlive(orphan.processIdentifier))

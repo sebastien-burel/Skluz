@@ -125,7 +125,7 @@ final class TunnelsViewModel {
         case .stopped, .starting, .running, nil:
             break
         }
-        return TunnelStatus(tunnel: tunnel, state: state, lastError: lastError, reconnections: reconnections)
+        return await runner.status(of: tunnel, state: state, lastError: lastError, reconnections: reconnections)
     }
 
     func startTunnel(_ tunnel: TunnelConfig) {

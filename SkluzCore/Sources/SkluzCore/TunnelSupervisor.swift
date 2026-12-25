@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Network
 
 /// Runs and watches the ssh processes of tunnels: start/stop, stderr capture,
 /// restart per `RestartPolicy`, reaction to network changes (System mode).
@@ -250,6 +251,41 @@ public actor TunnelSupervisor {
     /// up while carrying nothing.
     public func forwardFailure(for id: UUID) -> (line: String, at: Date)? {
         running[id]?.stderr?.lastForwardFailure
+    }
+
+    /// `tunnel` as its user has to understand it: a refused host key looks like
+    /// any reconnection, and ssh runs before it is connected, or while the
+    /// server refuses all it carries.
+    public func status(of tunnel: TunnelConfig, state: TunnelState?, lastError: String?,
+                       reconnections: Int) async -> TunnelStatus {
+        var status = TunnelStatus(tunnel: tunnel, state: state, lastError: lastError, reconnections: reconnections)
+        // The user has to trust (or investigate) the server key.
+        if status.phase == .reconnecting || status.phase == .failed,
+           lastError?.contains("Host key verification failed") == true,
+           let issue = HostKeys.failure(inLog: await logStore?.lines(for: tunnel.id, last: 30) ?? []) {
+            status.phase = issue
+        }
+        if status.phase == .up || status.phase == .starting,
+           let address = tunnel.localAddress, let pid = running[tunnel.id]?.pid {
+            status.listening = Self.isListening(pid: pid, address: address, port: tunnel.localPort)
+        }
+        // Past errors of a tunnel that is up again would only mislead;
+        // `reconnections` still tells it flapped. Refused forwards are what
+        // matters then. A SOCKS proxy has no destination of its own: what one
+        // of its clients is refused says nothing of the tunnel.
+        if status.phase == .up {
+            status.lastError = nil
+            if tunnel.type == .localForward {
+                // Unknown for an adopted ssh, whose errors nobody reads.
+                status.forwardErrors = running[tunnel.id]?.stderr?.forwardFailures
+                if let refusal = forwardFailure(for: tunnel.id), Date().timeIntervalSince(refusal.at) < ForwardFailure.window {
+                    status.forwardError = ForwardFailure.message(
+                        for: refusal.line, remoteHost: tunnel.remoteHost ?? "localhost",
+                        remotePort: tunnel.remotePort ?? tunnel.localPort)
+                }
+            }
+        }
+        return status
     }
 
     public func watchNetwork(_ events: AsyncStream<NetworkEvent>) {
@@ -507,6 +543,32 @@ public actor TunnelSupervisor {
         return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
+    /// Whether `pid` takes connections on a port of this Mac; `nil` if the
+    /// system does not tell.
+    static func isListening(pid: Int32, address: String, port: Int) -> Bool? {
+        guard let wanted = IPv4Address(address)?.rawValue ?? IPv6Address(address)?.rawValue else { return nil }
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return nil }
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
+        let filled = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &descriptors, size)
+        guard filled > 0 else { return nil }
+        return descriptors.prefix(Int(filled) / MemoryLayout<proc_fdinfo>.stride).contains { descriptor in
+            var info = socket_fdinfo()
+            let size = Int32(MemoryLayout<socket_fdinfo>.size)
+            guard descriptor.proc_fdtype == PROX_FDTYPE_SOCKET,
+                  proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size,
+                  info.psi.soi_kind == SOCKINFO_TCP else { return false }
+            let tcp = info.psi.soi_proto.pri_tcp
+            guard tcp.tcpsi_state == TSI_S_LISTEN,
+                  Int(UInt16(truncatingIfNeeded: tcp.tcpsi_ini.insi_lport).byteSwapped) == port else { return false }
+            let held = Int32(tcp.tcpsi_ini.insi_vflag) & INI_IPV4 != 0
+                ? withUnsafeBytes(of: tcp.tcpsi_ini.insi_laddr.ina_46.i46a_addr4) { Data($0) }
+                : withUnsafeBytes(of: tcp.tcpsi_ini.insi_laddr.ina_6) { Data($0) }
+            // All zeros: every address of the family.
+            return held == wanted || held == Data(count: wanted.count)
+        }
+    }
+
     private func failureReason(exitCode: Int32, stderrTail: String?) -> String {
         if let tail = stderrTail, !tail.isEmpty {
             return tail
@@ -566,10 +628,12 @@ final class StderrCapture: @unchecked Sendable {
     private let lock = NSLock()
     private var _lastLine: String?
     private var _lastForwardFailure: (line: String, at: Date)?
+    private var _forwardFailures = 0
     private var _isFinished = false
 
     var lastLine: String? { lock.withLock { _lastLine } }
     var lastForwardFailure: (line: String, at: Date)? { lock.withLock { _lastForwardFailure } }
+    var forwardFailures: Int { lock.withLock { _forwardFailures } }
 
     /// EOF reached: every line ssh wrote has been recorded.
     func finish() {
@@ -587,10 +651,11 @@ final class StderrCapture: @unchecked Sendable {
     func absorb(_ data: Data) -> [String] {
         guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return [] }
         let lines = text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-        let forwardFailure = lines.last { ForwardFailure.isForwardFailure($0) }
+        let forwardFailures = lines.filter(ForwardFailure.isForwardFailure)
         lock.withLock {
             if let last = lines.last { _lastLine = last }
-            if let forwardFailure { _lastForwardFailure = (forwardFailure, Date()) }
+            if let last = forwardFailures.last { _lastForwardFailure = (last, Date()) }
+            _forwardFailures += forwardFailures.count
         }
         return lines
     }

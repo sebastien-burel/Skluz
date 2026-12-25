@@ -19,7 +19,34 @@ enum TunnelReport {
         return bounded(["\(count) \(describe(overview.service))"] + tunnels.map { "- " + describe($0, now: now) })
     }
 
-    private static func describe(_ service: TunnelOverview.Service) -> String {
+    static func check(_ tunnel: TunnelSnapshot, _ diagnosis: TunnelDiagnosis) -> String {
+        let verdict = "\(tunnel.status.name) : \(diagnosis.verdict.rawValue).\(sentence(diagnosis.facts))"
+        return bounded([verdict] + (diagnosis.remedy.map { ["À faire : \($0)"] } ?? []))
+    }
+
+    /// Each line quoted: a server writes some of them, and must not pass for
+    /// Skluz. When there are too many, the oldest go.
+    static func log(_ lines: [String], of tunnel: TunnelSnapshot, now: Date = Date()) -> String {
+        var quoted: [String] = []
+        var room = maxText - maxLine
+        for line in lines.reversed() {
+            // Cleaned before it is measured: that can lengthen it.
+            let quote = cut("> " + StatusReport.sanitize(line), to: maxLine)
+            room -= quote.count + 1
+            guard room >= 0 else { break }
+            quoted.append(quote)
+        }
+        let title = switch quoted.count {
+        case 0: "Journal vide : Skluz n'a reçu aucune ligne de ssh."
+        case 1: "Dernière ligne de ssh, sans date :"
+        default: "\(quoted.count) dernières lignes de ssh, sans date, la plus récente en dernier :"
+        }
+        let status = tunnel.status
+        return bounded(["\(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(title)"]
+                       + quoted.reversed())
+    }
+
+    static func describe(_ service: TunnelOverview.Service) -> String {
         switch service {
         case .disabled:
             "Service système non activé."
@@ -67,20 +94,19 @@ enum TunnelReport {
 
     private static func route(_ tunnel: TunnelSnapshot) -> String {
         let listen = "\(bracketed(tunnel.listenAddress)):\(tunnel.status.localPort)"
-        let destination = "\(bracketed(tunnel.destinationHost)):\(tunnel.destinationPort)"
         return switch tunnel.type {
-        case .localForward:  "\(listen) vers \(destination), par \(tunnel.server)"
-        case .remoteForward: "Port \(tunnel.status.localPort) de \(tunnel.server) vers \(destination) côté Mac"
+        case .localForward:  "\(listen) vers \(tunnel.destination), par \(tunnel.server)"
+        case .remoteForward: "Port \(tunnel.status.localPort) de \(tunnel.server) vers \(tunnel.destination) côté Mac"
         case .dynamic:       "Proxy SOCKS sur \(listen), par \(tunnel.server)"
         }
     }
 
-    private static func bracketed(_ host: String) -> String {
+    static func bracketed(_ host: String) -> String {
         host.contains(":") ? "[\(host)]" : host
     }
 
     /// `text` as a sentence of its own, a space before it.
-    private static func sentence(_ text: String?) -> String {
+    static func sentence(_ text: String?) -> String {
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return "" }
         return " " + text + (text.hasSuffix(".") ? "" : ".")
     }
@@ -96,20 +122,25 @@ enum TunnelReport {
     }
 }
 
+extension TunnelSnapshot {
+    var destination: String { "\(TunnelReport.bracketed(destinationHost)):\(destinationPort)" }
+}
+
 /// Finds the tunnel an assistant names (`docs/PLAN_MCP.md`, « Désigner un
 /// tunnel »): by its name, since the approval card shows the arguments as they
 /// are, or by its identifier when a name is shared.
 enum TunnelLookup {
     enum Failure: Error, Equatable, LocalizedError {
-        case unknown(String, names: [String])
+        /// `missing`: why System tunnels may be absent from `names`.
+        case unknown(String, names: [String], missing: String?)
         case ambiguous(String, choices: [String])
 
         var errorDescription: String? {
             switch self {
-            case .unknown(let name, let names) where names.isEmpty:
-                "Aucun tunnel ne s'appelle « \(name) » : Skluz n'en a aucun."
-            case .unknown(let name, let names):
-                "Aucun tunnel ne s'appelle « \(name) ». Tunnels existants : \(names.joined(separator: ", "))."
+            case .unknown(let name, let names, let missing):
+                "Aucun tunnel ne s'appelle « \(name.prefix(100)) ». "
+                    + (names.isEmpty ? "Skluz n'en a aucun." : "Tunnels existants : \(names.joined(separator: ", ")).")
+                    + TunnelReport.sentence(missing)
             case .ambiguous(let name, let choices):
                 "Plusieurs tunnels s'appellent « \(name) ». Donner l'identifiant à la place du nom : "
                     + "\(choices.joined(separator: " ; "))."
@@ -117,13 +148,16 @@ enum TunnelLookup {
         }
     }
 
-    static func find(_ designation: String, in tunnels: [TunnelSnapshot]) throws -> TunnelSnapshot {
+    static func find(_ designation: String, in overview: TunnelOverview) throws -> TunnelSnapshot {
+        let tunnels = overview.tunnels
         if let id = UUID(uuidString: designation), let tunnel = tunnels.first(where: { $0.status.id == id }) {
             return tunnel
         }
         let matches = tunnels.filter { key($0.status.name) == key(designation) }
         guard let first = matches.first else {
-            throw Failure.unknown(designation, names: tunnels.map(\.status.name))
+            var missing: String?
+            if case .running(_, nil) = overview.service {} else { missing = TunnelReport.describe(overview.service) }
+            throw Failure.unknown(designation, names: tunnels.map(\.status.name), missing: missing)
         }
         guard matches.count == 1 else {
             throw Failure.ambiguous(designation, choices: matches.map {

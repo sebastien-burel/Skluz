@@ -110,35 +110,21 @@ actor Daemon {
         let states = await supervisor.states
         var tunnels: [TunnelStatus] = []
         for tunnel in listTunnels() {
-            var status = TunnelStatus(
-                tunnel: tunnel,
+            tunnels.append(await supervisor.status(
+                of: tunnel,
                 state: active[tunnel.id] == nil ? nil : states[tunnel.id],
                 lastError: await supervisor.lastFailure(for: tunnel.id),
                 reconnections: reconnections[tunnel.id] ?? 0
-            )
-            // A host key refusal looks like any reconnection: surface it,
-            // the user has to trust (or investigate) the server key.
-            if status.phase == .reconnecting || status.phase == .failed,
-               status.lastError?.contains("Host key verification failed") == true,
-               let issue = HostKeys.failure(inLog: Array(await logStore.lines(for: tunnel.id).suffix(30))) {
-                status.phase = issue
-            }
-            // Past errors of a tunnel that is up again would only mislead;
-            // `reconnections` still tells it flapped. Refused forwards are
-            // what matters then.
-            if status.phase == .up {
-                status.lastError = nil
-                if let refusal = await supervisor.forwardFailure(for: tunnel.id),
-                   Date().timeIntervalSince(refusal.at) < ForwardFailure.window {
-                    status.forwardError = ForwardFailure.message(
-                        for: refusal.line,
-                        remoteHost: tunnel.remoteHost ?? "localhost",
-                        remotePort: tunnel.remotePort ?? tunnel.localPort)
-                }
-            }
-            tunnels.append(status)
+            ))
         }
         return DaemonStatus(version: daemonVersion, build: daemonBuild, configProblem: configProblem, tunnels: tunnels)
+    }
+
+    /// The latest lines ssh wrote for a tunnel, never more than
+    /// `DaemonAPI.maxLogLines`.
+    func logLines(for id: UUID, last count: Int) async throws -> [String] {
+        guard listTunnels().contains(where: { $0.id == id }) else { throw DaemonError.notFound(id) }
+        return await logStore.lines(for: id, last: min(count, DaemonAPI.maxLogLines))
     }
 
     func upsert(_ tunnel: TunnelConfig) async throws {

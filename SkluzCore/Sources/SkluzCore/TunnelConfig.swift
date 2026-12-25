@@ -114,4 +114,16 @@ public struct TunnelConfig: Codable, Identifiable, Hashable, Sendable {
         self.autoRestart = autoRestart
         self.enabled = enabled
     }
+
+    /// Where the tunnel is reached on this Mac; `nil` for a remote forward,
+    /// which listens on the server.
+    public var localAddress: String? {
+        guard type != .remoteForward else { return nil }
+        return switch localBindAddress {
+        // Left to ssh, `nil` means both loopback addresses.
+        case nil, "localhost", "*", "0.0.0.0": "127.0.0.1"
+        case "::":                             "::1"
+        case let address?:                     address
+        }
+    }
 }

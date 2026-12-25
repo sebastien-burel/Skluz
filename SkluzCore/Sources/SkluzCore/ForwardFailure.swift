@@ -19,8 +19,12 @@ public enum ForwardFailure {
             return "Le serveur refuse la redirection vers \(target) : la ligne authorized_keys de la clé "
                 + "(permitopen) n'autorise pas cette destination."
         }
-        if line.contains("Connection refused") || line.contains("connect failed") {
+        if line.contains("Connection refused") {
             return "Aucun service n'écoute sur \(target) côté serveur : les connexions au tunnel échouent."
+        }
+        // The machine behind the server is off, or its name is unknown there.
+        if let failure = line.range(of: "connect failed: ") {
+            return "Le serveur n'arrive pas à joindre \(target) : \(line[failure.upperBound...])."
         }
         return "Le serveur refuse les connexions du tunnel : \(line)"
     }

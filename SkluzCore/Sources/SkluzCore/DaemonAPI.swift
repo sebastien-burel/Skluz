@@ -51,10 +51,17 @@ import Foundation
     /// configuration too if `purge`) with the script shipped in the app,
     /// detached so that it outlives the daemon it stops. Admins only.
     func uninstallApp(purge: Bool, reply: @escaping @Sendable (String?) -> Void)
+
+    // MARK: Assistants (`PLAN_MCP.md` phase 3)
+
+    /// JSON `[String]`: the latest lines ssh wrote for a tunnel, at most
+    /// `DaemonAPI.maxLogLines`. Admins only: they name users and hosts.
+    func tunnelLogs(id: String, lines: Int, reply: @escaping @Sendable (Data?, String?) -> Void)
 }
 
 public enum DaemonAPI {
     public static let machServiceName = "net.haruni.skluzd.xpc"
+    public static let maxLogLines = 200
 
     /// What the daemon demands from its clients. The parentheses matter:
     /// `and` binds tighter than `or`, and without them any binary, even
@@ -135,6 +142,13 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
     public var lastError: String?
     /// Set while up if the server recently refused forwarded connections.
     public var forwardError: String?
+    /// How many it refused since ssh runs; `nil` when they are not counted.
+    public var forwardErrors: Int?
+    /// Whether ssh holds its local port, while it runs: it only opens it once
+    /// connected to the server. `nil` when it cannot be told.
+    public var listening: Bool?
+    /// Which attempt is awaited, when `reconnecting`.
+    public var attempt: Int?
     /// Reconnections since the daemon started.
     public var reconnections: Int
 
@@ -153,6 +167,7 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
 
     public init(tunnel: TunnelConfig, state: TunnelState?, lastError: String?, reconnections: Int) {
         let phase: Phase
+        var attempt: Int?
         var pid: Int32?
         var since: Date?
         switch state {
@@ -161,20 +176,25 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
             pid = runningPID
             since = start
         case .starting:      phase = .starting
-        case .reconnecting:  phase = .reconnecting
+        case .reconnecting(let number):
+            phase = .reconnecting
+            attempt = number
         case .failed:        phase = .failed
         case .stopped, nil:  phase = .stopped
         }
         self.init(id: tunnel.id, name: tunnel.name, localPort: tunnel.localPort, enabled: tunnel.enabled,
                   phase: phase, pid: pid, since: since, lastError: lastError, reconnections: reconnections)
+        self.attempt = attempt
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, localPort, enabled, phase, pid, since, lastError, forwardError, reconnections
+        case forwardErrors, listening, attempt
     }
 
     /// `enabled` came after phase 4: a daemon that does not send it only
-    /// lists enabled tunnels as running.
+    /// lists enabled tunnels as running. The last three came with the MCP
+    /// server.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -187,5 +207,8 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
         lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
         forwardError = try c.decodeIfPresent(String.self, forKey: .forwardError)
         reconnections = try c.decode(Int.self, forKey: .reconnections)
+        forwardErrors = try c.decodeIfPresent(Int.self, forKey: .forwardErrors)
+        listening = try c.decodeIfPresent(Bool.self, forKey: .listening)
+        attempt = try c.decodeIfPresent(Int.self, forKey: .attempt)
     }
 }

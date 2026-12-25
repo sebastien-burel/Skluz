@@ -170,4 +170,11 @@ private struct AppTunnels: TunnelControlling {
         }
         return TunnelOverview(service: service, tunnels: tunnels)
     }
+
+    @MainActor func log(of tunnel: TunnelSnapshot, last count: Int) async throws -> [String] {
+        switch tunnel.mode {
+        case .session: Array(await session.logLines(for: tunnel.status.id).suffix(count))
+        case .system:  try await system.logLines(for: tunnel.status.id, last: count)
+        }
+    }
 }

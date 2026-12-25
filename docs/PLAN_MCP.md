@@ -36,6 +36,12 @@ Faites avec des programmes jetables, hors du dépôt. Elles fondent les choix ci
 | Avec un proxy HTTP, une requête vers `127.0.0.1` **passe par lui** | vérifié avec un proxy configuré sur la session ; direct avec une liste de proxies vide | session sans proxy, sinon le jeton fuit |
 | `localhost` est essayé sur `::1` avant `127.0.0.1` | 3 fois sur 3 quand un programme écoute sur chacune | les Préférences affichent `127.0.0.1` : avec `localhost`, un autre programme sur `[::1]:8820` recevrait le jeton sans que Skluz voie son port occupé |
 | `NWListener` lié à `127.0.0.1` | injoignable par l'adresse réseau du Mac ; reprise immédiate du port ; second programme refusé sur le même port | pas de `allowLocalEndpointReuse` |
+| Machine éteinte derrière le serveur : ssh accepte la connexion et la tient, sans un mot | encore ouverte après 25 s | une connexion tenue ne prouve rien |
+| Un service qui attend son client ferme dès que celui-ci ferme son côté | moins de 1 ms en local, un aller-retour sinon | la preuve retenue par la sonde, qui n'envoie aucun octet |
+| Un refus peut arriver tard et ressembler à cette fermeture ; avec `LogLevel ERROR`, ssh ne l'écrit pas | refus retardé de 3 s : fermeture 1,5 s après celle de la sonde | au-delà d'une seconde, ce n'est plus une réponse |
+| Port déjà pris sur `127.0.0.1` en mode Session | ssh reste vivant et n'écoute que sur `::1` | demander au système si ssh tient lui-même son port (`proc_pidfdinfo`, 36 µs) |
+| Liaison coupée sans prévenir | ssh s'en aperçoit en 46 s en mode Système ; en Session, 90 s d'après ses réglages, non mesuré | le verdict « incertain » le dit |
+| Vérifications demandées ensemble par le client de TyKaoz | 24 sur 24 aboutissent, 6 connexions à la fois | la limite de 8 connexions suffit |
 | Poids des commandes à chaque message, selon le calcul de TyKaoz | 726 jetons pour les six, 375 en lecture seule | sous le seuil de 3 000 au-delà duquel TyKaoz les charge à la demande |
 
 ## Architecture cible
@@ -110,8 +116,8 @@ Ces textes sont la référence : TyKaoz garde une empreinte des définitions et 
 - VLLM (Système) : actif depuis 1 j 20 h. 127.0.0.1:8000 vers localhost:8000, par serveur.exemple.fr. 90 reconnexions.
 - …
 
-VLLM : en panne. Le tunnel est établi, mais aucun service n'écoute sur localhost:8000 côté serveur.
-À faire : démarrer ce service sur serveur.exemple.fr. Relancer le tunnel n'y changera rien.
+VLLM : en panne. Le tunnel est établi, mais ne mène à rien. Aucun service n'écoute sur localhost:8000 côté serveur : les connexions au tunnel échouent.
+À faire : agir côté serveur, sur serveur.exemple.fr. Relancer le tunnel n'y changera rien.
 
 VLLM relancé en 1,2 s. Le port 8000 répond et le serveur accepte la connexion.
 ```
@@ -221,26 +227,33 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 
 ## Phase 3 — Skluz : diagnostic, `check_tunnel` et `tunnel_logs`
 
+> Codée et vérifiée le 2026-12-25 dans les deux modes, avec de vrais ssh, le vrai service XPC et le client de TyKaoz, contre des serveurs d'essai. Essayée ensuite dans TyKaoz, sur une version signée Developer ID : `check_tunnel` répond « fonctionne » pour deux vrais tunnels Système. Restent à voir leurs journaux, qui demandent un daemon de la même version que l'app, donc l'installation du paquet.
+
 **Tâches**
-- Sonde TCP du port local, 1,5 s d'observation, puis un verdict :
+- Sonde TCP du port local : 1,5 s d'observation, puis la sonde ferme son côté, sans rien envoyer, et attend 3,5 s au plus. Verdicts :
 
 | Constat | Verdict et remède |
 |---|---|
-| tunnel arrêté ou désactivé | arrêté : `start_tunnel` |
-| clé d'hôte inconnue | à approuver par l'utilisateur, dans Skluz |
-| clé d'hôte changée | **ne rien approuver** avant d'avoir compris pourquoi : réinstallation du serveur ou attaque |
-| en échec ou en reconnexion | dernière erreur ssh et numéro de tentative |
-| ssh vivant, port fermé | connexion SSH pas encore établie : serveur lent ou injoignable |
-| port ouvert, connexion fermée aussitôt | message de `ForwardFailure` : service absent côté serveur, ou `permitopen` à corriger |
-| connexion maintenue, ou données reçues | le tunnel fonctionne |
+| tunnel arrêté ou désactivé | arrêté : le démarrer ou l'activer |
+| clé d'hôte inconnue | bloqué : à approuver par l'utilisateur, dans Skluz |
+| clé d'hôte changée | bloqué : **ne rien approuver** avant d'avoir compris pourquoi, réinstallation du serveur ou attaque |
+| en échec ou en reconnexion | en panne : dernière erreur ssh et numéro de tentative |
+| ssh vivant, port fermé | pas encore établi : serveur lent ou injoignable |
+| port ouvert, mais tenu par un autre programme que ce ssh | en panne : arrêter ce programme ou changer de port |
+| connexion fermée aussitôt, ou refus écrit par ssh pendant la sonde | en panne : message de `ForwardFailure`, service absent côté serveur, `permitopen` à corriger ou machine injoignable depuis le serveur |
+| données reçues, ou connexion fermée moins d'une seconde après que la sonde a fermé son côté | fonctionne |
+| connexion tenue sans réaction | incertain : service bloqué, machine injoignable depuis le serveur, ou liaison coupée que ssh n'a pas encore remarquée |
+| proxy SOCKS (`-D`) dont le port est ouvert | fonctionne, sans rien affirmer de ce qu'il permet de joindre |
 
-- La sonde décide, `forwardError` explique : le daemon garde un refus affiché 10 minutes (`ForwardFailure.window`), donc encore après la réparation.
+- Ce tableau corrige sa première version, qui déclarait bonne une connexion seulement maintenue : une machine éteinte derrière le serveur produit la même chose.
+- La sonde décide, `forwardError` explique : le daemon garde un refus affiché 10 minutes (`ForwardFailure.window`), donc encore après la réparation. Les refus sont comptés, et la sonde compare ce nombre avant et après elle.
 - Tunnel inverse (`-R`) : pas de port local à sonder. La réponse se limite à l'état de ssh et le dit.
+- `TunnelStatus` gagne trois champs facultatifs, visibles dans `skluz status --json` : `listening` (ssh tient son port local), `forwardErrors` (nombre de refus) et `attempt`. Avec un daemon plus ancien, le diagnostic se passe d'eux et reste moins précis.
 - XPC `tunnelLogs(id:lines:)`, borné à 200 lignes côté daemon : les journaux des tunnels Système n'en sortent pas aujourd'hui.
 - Si le daemon n'a pas la même build que l'app, ne pas appeler les nouvelles méthodes : répondre que le service se met à jour.
 
 **PASS**
-- Tests de la sonde contre des serveurs locaux : port fermé, connexion fermée aussitôt, maintenue, données reçues.
+- Tests de la sonde contre des serveurs locaux : port fermé, connexion fermée aussitôt, tenue, fermée en réponse, fermée trop tard, données reçues.
 - En réel : un service arrêté côté serveur donne « aucun service n'écoute » ; un serveur injoignable donne « pas encore établie », jamais « fonctionne ».
 - Après réparation, le verdict redevient bon sans attendre 10 minutes.
 - `tunnel_logs` fonctionne dans les deux modes. Une séquence d'échappement dans une bannière ressort neutralisée. Un compte non administrateur se voit refuser les journaux Système.
@@ -256,6 +269,7 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 - Avant de lancer, vérifier que le port local est libre. Sinon la sonde réussirait contre le programme qui l'occupe.
 - Attendre le résultat réel avec la sonde de la phase 3 : 15 s au démarrage, 20 s à la relance (TyKaoz coupe à 60 s). Délai dépassé : `isError`, avec la dernière erreur ssh, en précisant si Skluz continue d'essayer.
 - La réponse de `stop_tunnel` dit si l'arrêt est durable.
+- Les remèdes de `check_tunnel`, qui renvoient aujourd'hui à l'app, nomment `start_tunnel` et `restart_tunnel` quand le pilotage est permis.
 - Niveau « Lecture et pilotage » dans les Préférences. En lecture seule, les trois commandes ne sont pas listées ; appelées quand même, elles répondent où les activer.
 
 **PASS**
@@ -300,4 +314,5 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 - Un accès stdio (`skluz mcp`) et les révisions plus anciennes du protocole, pour d'autres clients que TyKaoz.
 - Un Mac sans session ouverte, où seul le daemon tourne : l'app doit être lancée.
 - Exclure certains tunnels du pilotage, un par un.
+- Les tunnels Session qui partagent la connexion d'un autre ssh (`ControlMaster` dans `~/.ssh/config`). Leur ssh se termine aussitôt : Skluz les montre arrêtés alors que leur port reste ouvert. Ce défaut est antérieur à ce plan.
 - Donner ces commandes aux appareils du serveur TyKaoz Pro : possible sans travail côté Skluz, en accordant le connecteur à un espace. Aucun espace ne l'a par défaut.

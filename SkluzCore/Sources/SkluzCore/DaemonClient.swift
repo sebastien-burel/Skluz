@@ -7,12 +7,17 @@ public enum DaemonClientError: Error, Equatable, LocalizedError {
     /// The daemon refused the request.
     case refused(String)
     case invalidReply
+    /// The daemon does not run the version of the app: it may lack a call.
+    case outdated
 
     public var errorDescription: String? {
         switch self {
         case .unreachable(let detail): "Service système injoignable : \(detail)"
         case .refused(let message):    message
         case .invalidReply:            "Réponse invalide du service système."
+        case .outdated:
+            "Le service système n'a pas encore la version de l'app. S'il se met à jour, réessayer dans quelques "
+                + "secondes ; sinon, voir « Service système » dans les Préférences de Skluz."
         }
     }
 }
@@ -122,6 +127,12 @@ public final class DaemonClient: @unchecked Sendable {
     public func uninstallApp(purge: Bool) async throws {
         try await call { proxy, done in
             proxy.uninstallApp(purge: purge) { done(Self.check($0)) }
+        }
+    }
+
+    public func tunnelLogs(id: UUID, lines: Int) async throws -> [String] {
+        try await call { proxy, done in
+            proxy.tunnelLogs(id: id.uuidString, lines: lines) { data, error in done(Self.decode(data, error)) }
         }
     }
 

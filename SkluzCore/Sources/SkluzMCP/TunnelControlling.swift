@@ -6,6 +6,8 @@ import SkluzCore
 public protocol TunnelControlling: Sendable {
     /// The tunnels of both modes, their state read again.
     func overview() async -> TunnelOverview
+    /// The latest lines ssh wrote for a tunnel, the most recent last.
+    func log(of tunnel: TunnelSnapshot, last count: Int) async throws -> [String]
 }
 
 public struct TunnelOverview: Equatable, Sendable {
@@ -29,7 +31,8 @@ public struct TunnelOverview: Equatable, Sendable {
 }
 
 /// What an assistant may know of a tunnel. Not its user, its key nor its ssh
-/// options: they have no place here, so they cannot leak (D5).
+/// options, which have no place here; only the errors ssh writes, told as they
+/// are, may name them (D5).
 public struct TunnelSnapshot: Equatable, Sendable {
     public let mode: TunnelMode
     public let type: TunnelType
@@ -38,6 +41,8 @@ public struct TunnelSnapshot: Equatable, Sendable {
     /// Where the tunnel listens: on this Mac, or on the server for a remote
     /// forward.
     public let listenAddress: String
+    /// Where this Mac reaches it, `nil` for a remote forward.
+    public let localAddress: String?
     public let destinationHost: String
     public let destinationPort: Int
     public let status: TunnelStatus
@@ -47,6 +52,7 @@ public struct TunnelSnapshot: Equatable, Sendable {
         type = tunnel.type
         server = tunnel.host
         listenAddress = tunnel.localBindAddress ?? SSHCommandBuilder.systemDefaultBindAddress
+        localAddress = tunnel.localAddress
         destinationHost = tunnel.remoteHost ?? "localhost"
         destinationPort = tunnel.remotePort ?? tunnel.localPort
         self.status = status
