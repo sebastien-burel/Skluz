@@ -16,12 +16,12 @@ enum RPCError: Error, Equatable {
 
     var message: String {
         switch self {
-        case .parseError:                  "Corps illisible : du JSON était attendu."
-        case .invalidRequest:              "Requête JSON-RPC invalide."
-        case .headerMismatch(let header):  "En-tête \(header) absent ou différent du corps de la requête."
-        case .unsupportedVersion:          "Version du protocole non prise en charge."
-        case .methodNotFound(let method):  "Méthode inconnue : \(Self.excerpt(method))."
-        case .invalidParams(let detail):   "Paramètres invalides : \(Self.excerpt(detail))."
+        case .parseError:                  "Unreadable body: JSON was expected."
+        case .invalidRequest:              "Invalid JSON-RPC request."
+        case .headerMismatch(let header):  "Header \(header) missing, or different from the body of the request."
+        case .unsupportedVersion:          "Unsupported protocol version."
+        case .methodNotFound(let method):  "Unknown method: \(Self.excerpt(method))."
+        case .invalidParams(let detail):   "Invalid parameters: \(Self.excerpt(detail))."
         }
     }
 
@@ -87,7 +87,7 @@ struct RPCRequest {
             throw RPCError.unsupportedVersion(requested: header, supported: supported)
         }
         guard version != nil, meta?["io.modelcontextprotocol/clientCapabilities"] is [String: Any] else {
-            throw RPCError.invalidParams("version ou capacités du client absentes de _meta")
+            throw RPCError.invalidParams("client version or capabilities missing from _meta")
         }
         guard headers["mcp-method"] == method else { throw RPCError.headerMismatch("Mcp-Method") }
         if method == "tools/call" {

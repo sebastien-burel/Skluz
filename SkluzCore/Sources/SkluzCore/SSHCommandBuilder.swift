@@ -32,26 +32,26 @@ public enum SSHCommandBuilder {
     // MARK: - Validation
 
     public static func validate(_ tunnel: TunnelConfig) throws {
-        try checkNoControlCharacters(tunnel.name, field: "nom")
-        try checkHost(tunnel.host, field: "host SSH")
+        try checkNoControlCharacters(tunnel.name, field: .name)
+        try checkHost(tunnel.host, field: .sshHost)
         if let user = tunnel.user { try checkUser(user) }
-        if let port = tunnel.port { try checkPort(port, field: "port SSH") }
-        try checkPort(tunnel.localPort, field: "port local")
+        if let port = tunnel.port { try checkPort(port, field: .sshPort) }
+        try checkPort(tunnel.localPort, field: .localPort)
         if tunnel.type != .dynamic {
-            if let remoteHost = tunnel.remoteHost { try checkHost(remoteHost, field: "host distant") }
-            if let remotePort = tunnel.remotePort { try checkPort(remotePort, field: "port distant") }
+            if let remoteHost = tunnel.remoteHost { try checkHost(remoteHost, field: .remoteHost) }
+            if let remotePort = tunnel.remotePort { try checkPort(remotePort, field: .remotePort) }
         }
         if let bind = tunnel.localBindAddress {
             try checkBindAddress(bind, exposesOnNetwork: tunnel.exposesOnNetwork)
         }
         switch tunnel.keyRef {
-        case .path(let path):    try checkNoControlCharacters(path, field: "clé")
+        case .path(let path):    try checkNoControlCharacters(path, field: .key)
         case .managed(let name): try checkKeyName(name)
         case nil:                break
         }
         if let jump = tunnel.proxyJump { try checkProxyJump(jump) }
         for arg in tunnel.extraArgs {
-            try checkNoControlCharacters(arg, field: "args additionnels")
+            try checkNoControlCharacters(arg, field: .extraArgs)
         }
 
         switch tunnel.mode {
@@ -69,8 +69,8 @@ public enum SSHCommandBuilder {
     /// Host and port of an XPC request that targets a server directly
     /// (`fetchHostKey`, `trustHostKey`), with the same rules as a tunnel.
     public static func validateEndpoint(host: String, port: Int) throws {
-        try checkHost(host, field: "host SSH")
-        try checkPort(port, field: "port SSH")
+        try checkHost(host, field: .sshHost)
+        try checkPort(port, field: .sshPort)
     }
 
     /// Name of a dedicated daemon key, used as a file name under `keys/`.
@@ -86,7 +86,7 @@ public enum SSHCommandBuilder {
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
     private static let proxyJumpCharacters = hostCharacters.union(CharacterSet(charactersIn: "@,[]"))
 
-    private static func checkNoControlCharacters(_ value: String, field: String) throws {
+    private static func checkNoControlCharacters(_ value: String, field: TunnelField) throws {
         if value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             throw TunnelValidationError.controlCharacters(field: field)
         }
@@ -101,7 +101,7 @@ public enum SSHCommandBuilder {
             && value.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
 
-    private static func checkHost(_ host: String, field: String) throws {
+    private static func checkHost(_ host: String, field: TunnelField) throws {
         try checkNoControlCharacters(host, field: field)
         guard isSafeToken(host, allowed: hostCharacters, maxLength: 253) else {
             throw TunnelValidationError.invalidHost(field: field, value: host)
@@ -109,20 +109,20 @@ public enum SSHCommandBuilder {
     }
 
     private static func checkUser(_ user: String) throws {
-        try checkNoControlCharacters(user, field: "utilisateur")
+        try checkNoControlCharacters(user, field: .user)
         guard isSafeToken(user, allowed: userCharacters, maxLength: 64) else {
             throw TunnelValidationError.invalidUser(user)
         }
     }
 
-    private static func checkPort(_ port: Int, field: String) throws {
+    private static func checkPort(_ port: Int, field: TunnelField) throws {
         guard (1...65535).contains(port) else {
             throw TunnelValidationError.invalidPort(field: field, value: port)
         }
     }
 
     private static func checkBindAddress(_ address: String, exposesOnNetwork: Bool) throws {
-        try checkNoControlCharacters(address, field: "adresse d'écoute")
+        try checkNoControlCharacters(address, field: .bindAddress)
         guard address == "*" || isSafeToken(address, allowed: hostCharacters, maxLength: 253) else {
             throw TunnelValidationError.invalidBindAddress(address)
         }
@@ -138,7 +138,7 @@ public enum SSHCommandBuilder {
     }
 
     private static func checkProxyJump(_ jump: String) throws {
-        try checkNoControlCharacters(jump, field: "ProxyJump")
+        try checkNoControlCharacters(jump, field: .proxyJump)
         guard jump.isEmpty || jump.split(separator: ",").allSatisfy({
             isSafeToken(String($0), allowed: proxyJumpCharacters, maxLength: 512)
         }) else {

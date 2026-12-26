@@ -73,7 +73,7 @@ public actor TunnelSupervisor {
     /// Tunnels that `restart` is stopping, to start them again.
     private var restartingIds: Set<UUID> = []
     /// Why the last run of each tunnel ended, kept across reconnections.
-    private var lastFailures: [UUID: String] = [:]
+    private var lastFailures: [UUID: BilingualText] = [:]
     private var reconnectAttempts: [UUID: Int] = [:]
     private var reconnectTasks: [UUID: Task<Void, Never>] = [:]
     private var networkTask: Task<Void, Never>?
@@ -259,7 +259,7 @@ public actor TunnelSupervisor {
     /// `NetworkMonitor.events()`; the Session app does not watch the network).
     /// Why the last run of `id` ended, if it failed. A System-mode tunnel never
     /// reaches `.failed`: this is where its ssh errors surface.
-    public func lastFailure(for id: UUID) -> String? {
+    public func lastFailure(for id: UUID) -> BilingualText? {
         lastFailures[id]
     }
 
@@ -273,12 +273,12 @@ public actor TunnelSupervisor {
     /// `tunnel` as its user has to understand it: a refused host key looks like
     /// any reconnection, and ssh runs before it is connected, or while the
     /// server refuses all it carries.
-    public func status(of tunnel: TunnelConfig, state: TunnelState?, lastError: String?,
+    public func status(of tunnel: TunnelConfig, state: TunnelState?, lastError: BilingualText?,
                        reconnections: Int) async -> TunnelStatus {
         var status = TunnelStatus(tunnel: tunnel, state: state, lastError: lastError, reconnections: reconnections)
         // The user has to trust (or investigate) the server key.
         if status.phase == .reconnecting || status.phase == .failed,
-           lastError?.contains("Host key verification failed") == true,
+           lastError?.english.contains("Host key verification failed") == true,
            let issue = HostKeys.failure(inLog: await logStore?.lines(for: tunnel.id, last: 30) ?? []) {
             status.phase = issue
         }
@@ -325,7 +325,7 @@ public actor TunnelSupervisor {
         do {
             arguments = try SSHCommandBuilder.arguments(for: tunnel, paths: environment.systemPaths)
         } catch {
-            emit(.failed(reason: error.localizedDescription, at: environment.now()), for: tunnel.id)
+            emit(.failed(reason: BilingualText(describing: error), at: environment.now()), for: tunnel.id)
             return
         }
         emit(.starting, for: tunnel.id)
@@ -376,7 +376,7 @@ public actor TunnelSupervisor {
                 await self?.confirmRunning(id: tunnelId, pid: pid)
             }
         } catch {
-            emit(.failed(reason: error.localizedDescription, at: environment.now()), for: tunnel.id)
+            emit(.failed(reason: BilingualText(describing: error), at: environment.now()), for: tunnel.id)
         }
     }
 
@@ -409,10 +409,11 @@ public actor TunnelSupervisor {
     private func handleAdoptedDeath(id: UUID, pid: Int32) {
         guard let entry = retire(id: id, pid: pid) else { return }
         finishRun(id: id, startedAt: entry.startedAt, exitCode: nil,
-                  reason: "Connexion perdue (process ssh adopté terminé).")
+                  reason: BilingualText(french: "Connexion perdue (process ssh adopté terminé).",
+                                        english: "Connection lost (the adopted ssh process ended)."))
     }
 
-    private func finishRun(id: UUID, startedAt: Date, exitCode: Int32?, reason: String) {
+    private func finishRun(id: UUID, startedAt: Date, exitCode: Int32?, reason: BilingualText) {
         if userStoppedIds.remove(id) != nil {
             emit(.stopped, for: id)
             return
@@ -453,13 +454,17 @@ public actor TunnelSupervisor {
 
     // MARK: - Auto-restart
 
-    private func scheduleReconnect(tunnel: TunnelConfig, attempt: Int, lastReason: String) {
+    private func scheduleReconnect(tunnel: TunnelConfig, attempt: Int, lastReason: BilingualText) {
         let id = tunnel.id
         guard let delay = RestartPolicy.delay(forAttempt: attempt, mode: tunnel.mode,
                                               random: environment.random()) else {
             reconnectAttempts[id] = 0
             emit(.failed(
-                reason: "Reconnexion abandonnée après \(RestartPolicy.sessionSchedule.count) tentatives. \(lastReason)",
+                reason: BilingualText(
+                    french: "Reconnexion abandonnée après \(RestartPolicy.sessionSchedule.count) tentatives. "
+                        + lastReason.french,
+                    english: "Gave up reconnecting after \(RestartPolicy.sessionSchedule.count) attempts. "
+                        + lastReason.english),
                 at: environment.now()
             ), for: id)
             return
@@ -587,17 +592,21 @@ public actor TunnelSupervisor {
         }
     }
 
-    private func failureReason(exitCode: Int32, stderrTail: String?) -> String {
+    private func failureReason(exitCode: Int32, stderrTail: String?) -> BilingualText {
         if let tail = stderrTail, !tail.isEmpty {
-            return tail
+            return BilingualText(tail)
         }
         if exitCode == 255 {
-            return "ssh a échoué (code 255) — port local occupé, host inaccessible ou clé refusée."
+            return BilingualText(
+                french: "ssh a échoué (code 255) — port local occupé, hôte inaccessible ou clé refusée.",
+                english: "ssh failed (code 255) — local port in use, host unreachable or key refused.")
         }
         if exitCode == 0 {
-            return "ssh s'est arrêté sans erreur (code 0) — processus tué ou connexion fermée par le serveur."
+            return BilingualText(
+                french: "ssh s'est arrêté sans erreur (code 0) — processus tué ou connexion fermée par le serveur.",
+                english: "ssh stopped without an error (code 0) — process killed or connection closed by the server.")
         }
-        return "ssh sortie avec code \(exitCode)."
+        return BilingualText(french: "ssh a quitté (code \(exitCode)).", english: "ssh exited (code \(exitCode)).")
     }
 
 

@@ -2,44 +2,41 @@ import SwiftUI
 import AppKit
 import SkluzMCP
 
-/// « Assistants (MCP) » in Preferences (`docs/PLAN_MCP.md`, phases 2 and 4).
+/// “Assistants (MCP)” in Preferences (`docs/PLAN_MCP.md`, phases 2 and 4).
 struct MCPSection: View {
     let mcp: MCPController
     @State private var isConfirmingRenewal = false
 
-    private static let french = Locale(identifier: "fr_FR")
-
     var body: some View {
         Section("Assistants (MCP)") {
-            Toggle("Laisser un assistant consulter les tunnels",
+            Toggle("Let an assistant see the tunnels",
                    isOn: Binding(get: { mcp.isEnabled }, set: { mcp.setEnabled($0) }))
             if let error = mcp.settingsError {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
             if let settings = mcp.settings, settings.isEnabled {
-                LabeledContent("Adresse") {
+                LabeledContent("Address") {
                     Text(mcp.address).font(.caption.monospaced()).textSelection(.enabled)
                     CopyButton(text: mcp.address)
                 }
-                LabeledContent("Accès") {
-                    Picker("Accès", selection: Binding(get: { settings.access }, set: { mcp.setAccess($0) })) {
-                        Text("Lecture seule").tag(MCPSettings.Access.read)
-                        Text("Lecture et pilotage").tag(MCPSettings.Access.control)
+                LabeledContent("Access") {
+                    Picker("Access", selection: Binding(get: { settings.access }, set: { mcp.setAccess($0) })) {
+                        Text("Read only").tag(MCPSettings.Access.read)
+                        Text("Read and control").tag(MCPSettings.Access.control)
                     }
                     .labelsHidden()
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
                 }
                 if settings.access == .control {
-                    Text("L'assistant peut démarrer, arrêter et relancer les tunnels existants. Il ne peut ni en créer, ni en "
-                         + "modifier.")
+                    Text("The assistant can start, stop and restart existing tunnels. It cannot create or change any.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 token(createdAt: settings.tokenCreatedAt)
                 status
             }
-            Text("Ce que Skluz répond est lu par le modèle choisi dans l'assistant, y compris un modèle en ligne.")
+            Text("What Skluz answers is read by the model chosen in the assistant, including an online one.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -48,19 +45,19 @@ struct MCPSection: View {
 
     @ViewBuilder
     private func token(createdAt date: Date) -> some View {
-        LabeledContent("Jeton") {
-            Text("Généré le \(date.formatted(.dateTime.day().month(.wide).year().locale(Self.french)))")
-            Button("Régénérer…") { isConfirmingRenewal = true }
+        LabeledContent("Token") {
+            Text("Created \(date.formatted(.dateTime.day().month(.wide).year()))")
+            Button("Regenerate…") { isConfirmingRenewal = true }
                 .controlSize(.small)
-                .confirmationDialog("Régénérer le jeton ?", isPresented: $isConfirmingRenewal) {
-                    Button("Régénérer") { mcp.renewToken() }
+                .confirmationDialog("Regenerate the token?", isPresented: $isConfirmingRenewal) {
+                    Button("Regenerate") { mcp.renewToken() }
                 } message: {
-                    Text("L'ancien est refusé aussitôt : chaque assistant déjà connecté devra recevoir le nouveau.")
+                    Text("The old one is refused at once: every assistant already connected will need the new one.")
                 }
         }
         if let token = mcp.newToken {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Collez ce jeton dans l'assistant, avec l'adresse. Il ne sera plus affiché.", systemImage: "key")
+                Label("Paste this token into the assistant, with the address. It will not be shown again.", systemImage: "key")
                     .font(.caption)
                 HStack {
                     Text(token).font(.caption.monospaced()).textSelection(.enabled)
@@ -75,26 +72,26 @@ struct MCPSection: View {
     private var status: some View {
         switch mcp.state {
         case .off:
-            LabeledContent("État", value: "Ouverture…")
+            LabeledContent("Status", value: String(localized: "Opening…"))
         case .listening:
-            LabeledContent("État", value: "À l'écoute." + lastCall)
+            LabeledContent("Status", value: listening)
         case .failed(let reason):
             HStack(alignment: .firstTextBaseline) {
                 Label(reason, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
                 Spacer(minLength: 8)
-                Button("Réessayer") { mcp.retry() }.controlSize(.small)
+                Button("Try Again") { mcp.retry() }.controlSize(.small)
             }
         }
     }
 
     /// With its day only when it is not today.
-    private var lastCall: String {
-        guard let (command, date) = mcp.lastCall else { return "" }
-        let time = Date.FormatStyle(locale: Self.french).hour().minute()
+    private var listening: String {
+        guard let (command, date) = mcp.lastCall else { return String(localized: "Listening.") }
+        let time = Date.FormatStyle().hour().minute()
         let style = Calendar.current.isDateInToday(date) ? time : time.day().month(.wide)
-        return " Dernier appel : \(command), \(date.formatted(style))"
+        return String(localized: "Listening. Last call: \(command), \(date.formatted(style))")
     }
 }
 
@@ -105,7 +102,7 @@ private struct CopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button(copied ? "Copié" : "Copier") {
+        Button(copied ? "Copied" : "Copy") {
             let pasteboard = NSPasteboard.general
             if isSecret {
                 pasteboard.prepareForNewContents(with: .currentHostOnly)

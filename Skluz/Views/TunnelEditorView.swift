@@ -54,24 +54,24 @@ struct TunnelDraft: Equatable {
     var isSystem: Bool { mode == .system }
 
     var validationError: String? {
-        if trimmed(name).isEmpty { return "Le nom est requis." }
+        if trimmed(name).isEmpty { return String(localized: "The name is required.") }
         if isSystem && trimmed(sshUser).isEmpty {
-            return "Le mode Système exige un utilisateur SSH (sinon ssh se connecterait en root)."
+            return String(localized: "System mode requires an SSH user (ssh would otherwise log in as root).")
         }
-        if isSystem && managedKey == nil { return "Choisissez ou générez une clé dédiée." }
-        if trimmed(sshHost).isEmpty { return "Le host SSH est requis." }
+        if isSystem && managedKey == nil { return String(localized: "Choose or generate a dedicated key.") }
+        if trimmed(sshHost).isEmpty { return String(localized: "The SSH host is required.") }
         guard let local = Int(localPortText), (1...65535).contains(local) else {
-            return "Port local invalide (1 à 65535)."
+            return String(localized: "Invalid local port (1 to 65535).")
         }
         if !sshPortText.isEmpty {
             guard let port = Int(sshPortText), (1...65535).contains(port) else {
-                return "Port SSH invalide (1 à 65535)."
+                return String(localized: "Invalid SSH port (1 to 65535).")
             }
         }
         if type != .dynamic {
-            if trimmed(remoteHost).isEmpty { return "Le host distant est requis." }
+            if trimmed(remoteHost).isEmpty { return String(localized: "The remote host is required.") }
             guard let port = Int(remotePortText), (1...65535).contains(port) else {
-                return "Port distant invalide (1 à 65535)."
+                return String(localized: "Invalid remote port (1 to 65535).")
             }
         }
         if let tunnel = assemble() {
@@ -195,10 +195,10 @@ struct TunnelEditorView: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    TextField("Nom", text: $draft.name, prompt: Text("prod-postgres"))
+                    TextField("Name", text: $draft.name, prompt: Text(verbatim: "prod-postgres"))
                     Picker("Mode", selection: $draft.mode) {
                         Text("Session").tag(TunnelMode.session)
-                        Text("Système (sans ouverture de session)").tag(TunnelMode.system)
+                        Text("System (no login needed)").tag(TunnelMode.system)
                     }
                     .disabled(!system.canManage)
                     if let reason = system.unavailableReason, system.canManage == false {
@@ -216,9 +216,9 @@ struct TunnelEditorView: View {
                     }
                 }
 
-                Section("Connexion SSH") {
+                Section("SSH connection") {
                     HStack {
-                        TextField("Host", text: $draft.sshHost, prompt: Text("bastion.example.com"))
+                        TextField("Host", text: $draft.sshHost, prompt: Text(verbatim: "bastion.example.com"))
                             .onChange(of: draft.sshHost) { _, _ in pickedConfigAlias = nil }
                         if !selectableAliases.isEmpty && !draft.isSystem {
                             Menu {
@@ -230,33 +230,33 @@ struct TunnelEditorView: View {
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize()
-                            .help("Choisir un hôte depuis ~/.ssh/config")
+                            .help("Choose a host from ~/.ssh/config")
                         }
                     }
                     if let alias = pickedConfigAlias {
-                        Label("Pré-rempli depuis ~/.ssh/config (« \(alias) »)",
+                        Label("Filled in from ~/.ssh/config (“\(alias)”)",
                               systemImage: "info.circle")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     TextField("User", text: $draft.sshUser,
-                              prompt: Text(draft.isSystem ? "(obligatoire)" : "(optionnel)"))
-                    TextField("Port SSH", text: $draft.sshPortText, prompt: Text("22"))
+                              prompt: Text(draft.isSystem ? "(required)" : "(optional)"))
+                    TextField("SSH port", text: $draft.sshPortText, prompt: Text(verbatim: "22"))
                     if !draft.isSystem {
                         HStack {
-                            TextField("Clé (-i)", text: $draft.identityFile,
-                                      prompt: Text("(optionnel — sinon agent SSH)"))
-                            Button("Parcourir…") { isPickingIdentityFile = true }
+                            TextField("Key (-i)", text: $draft.identityFile,
+                                      prompt: Text("(optional — SSH agent otherwise)"))
+                            Button("Browse…") { isPickingIdentityFile = true }
                                 .controlSize(.small)
                         }
                     }
                 }
 
                 Section("Forwarding") {
-                    TextField("Port local", text: $draft.localPortText, prompt: Text("5432"))
+                    TextField("Local port", text: $draft.localPortText, prompt: Text(verbatim: "5432"))
                     if draft.isSystem || draft.type != .dynamic {
-                        TextField("Host distant", text: $draft.remoteHost, prompt: Text("db.internal"))
-                        TextField("Port distant", text: $draft.remotePortText, prompt: Text("5432"))
+                        TextField("Remote host", text: $draft.remoteHost, prompt: Text(verbatim: "db.internal"))
+                        TextField("Remote port", text: $draft.remotePortText, prompt: Text(verbatim: "5432"))
                     }
                 }
 
@@ -264,17 +264,17 @@ struct TunnelEditorView: View {
                     SystemKeySection(draft: $draft, system: system)
                     HostKeySection(host: draft.sshHost, port: Int(draft.sshPortText) ?? 22, system: system)
                     Section {
-                        Toggle("Activé", isOn: $draft.enabled)
+                        Toggle("Enabled", isOn: $draft.enabled)
                     } footer: {
-                        Text("Le service système ouvre ce tunnel dès le démarrage du Mac et le relance toujours.")
+                        Text("The system service opens this tunnel as soon as the Mac starts, and always restarts it.")
                     }
                 } else {
-                    Section("Avancé") {
-                        TextField("ProxyJump (-J)", text: $draft.proxyJump, prompt: Text("bastion"))
-                        TextField("Args additionnels", text: $draft.extraArgsText, prompt: Text("-v ..."))
-                        Toggle("Démarrer au lancement", isOn: $draft.autoStart)
-                        Toggle("Reconnexion automatique", isOn: $draft.autoRestart)
-                        Toggle("Activé", isOn: $draft.enabled)
+                    Section("Advanced") {
+                        TextField("ProxyJump (-J)", text: $draft.proxyJump, prompt: Text(verbatim: "bastion"))
+                        TextField("Extra arguments", text: $draft.extraArgsText, prompt: Text(verbatim: "-v ..."))
+                        Toggle("Start when Skluz opens", isOn: $draft.autoStart)
+                        Toggle("Reconnect automatically", isOn: $draft.autoRestart)
+                        Toggle("Enabled", isOn: $draft.enabled)
                     }
                 }
             }
@@ -287,14 +287,14 @@ struct TunnelEditorView: View {
             } else if isTesting {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("Test en cours…").font(.caption).foregroundStyle(.secondary)
+                    Text("Testing…").font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 4)
             } else if let testResult {
                 switch testResult {
                 case .success:
-                    feedbackLine(icon: "checkmark.circle", text: "Connexion réussie.", color: .green)
+                    feedbackLine(icon: "checkmark.circle", text: String(localized: "Connection succeeded."), color: .green)
                 case .failure(let message):
                     feedbackLine(icon: "xmark.circle", text: message, color: .red)
                 }
@@ -302,7 +302,7 @@ struct TunnelEditorView: View {
 
             HStack(spacing: 8) {
                 if isEditing, let onDelete {
-                    Button("Supprimer", role: .destructive) {
+                    Button("Delete", role: .destructive) {
                         onDelete(draft.id)
                         dismiss()
                     }
@@ -310,7 +310,7 @@ struct TunnelEditorView: View {
                 // The test runs ssh as the user: meaningless for the daemon's
                 // dedicated key and known_hosts.
                 if !draft.isSystem {
-                    Button("Tester") {
+                    Button("Test") {
                         guard let tunnel = draft.build() else { return }
                         isTesting = true
                         testResult = nil
@@ -323,9 +323,9 @@ struct TunnelEditorView: View {
                     .disabled(draft.build() == nil || isTesting)
                 }
                 Spacer()
-                Button("Annuler") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Enregistrer") {
+                Button("Save") {
                     guard let tunnel = draft.build() else { return }
                     isSaving = true
                     saveError = nil
@@ -359,7 +359,7 @@ struct TunnelEditorView: View {
     }
 }
 
-#Preview("Création") {
+#Preview("New") {
     TunnelEditorView(
         initial: nil,
         configHosts: [
@@ -372,7 +372,7 @@ struct TunnelEditorView: View {
     )
 }
 
-#Preview("Édition") {
+#Preview("Edit") {
     TunnelEditorView(
         initial: TunnelConfig(name: "prod-postgres", type: .localForward, host: "bastion.example.com",
                               user: "sebastien", localPort: 5432, remoteHost: "db.internal", remotePort: 5432),

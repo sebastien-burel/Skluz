@@ -18,7 +18,7 @@ struct TunnelPilotTests {
     }
 
     private func tunnel(_ phase: TunnelStatus.Phase, mode: TunnelMode = .system, type: TunnelType = .localForward,
-                        enabled: Bool = true, error: String? = nil, listening: Bool? = nil, upFor: TimeInterval = 1,
+                        enabled: Bool = true, error: BilingualText? = nil, listening: Bool? = nil, upFor: TimeInterval = 1,
                         autoStart: Bool = false) -> TunnelSnapshot {
         Fixture.tunnel("VLLM", id: id, mode: mode, type: type, localPort: port, enabled: enabled, phase: phase,
                        upFor: Fixture.now.timeIntervalSinceNow + upFor, error: error, listening: listening,
@@ -36,7 +36,7 @@ struct TunnelPilotTests {
         return FakeTunnels([before], afterwards: .success(after.map { [$0] })) { _ = LocalServer(port: port, treat) }
     }
 
-    private let works = "de ce Mac atteint localhost:8000 côté serveur, et le service y réagit."
+    private let works = "of this Mac reaches localhost:8000 on the server side, and the service reacts."
 
     // MARK: - Start
 
@@ -46,8 +46,8 @@ struct TunnelPilotTests {
         let before = tunnel(phase, mode: mode, enabled: enabled)
         let tunnels = tunnels(before, tunnel(.up, mode: mode))
         let answer = try await pilot(tunnels).start(before)
-        #expect(answer.text.contains(#/^VLLM démarré en 0,\d s\. Une connexion au port \d+ /#) && answer.text.contains(works), "\(answer)")
-        #expect(!answer.isError && answer.result == "fonctionne")
+        #expect(answer.text.contains(#/^VLLM started in 0\.\d s\. A connection to port \d+ /#) && answer.text.contains(works), "\(answer)")
+        #expect(!answer.isError && answer.result == "works")
         #expect(await tunnels.actions == ["start VLLM"])
     }
 
@@ -57,13 +57,14 @@ struct TunnelPilotTests {
         for phase in [TunnelStatus.Phase.up, .starting] {
             let tunnels = FakeTunnels([tunnel(phase)])
             let answer = try await pilot(tunnels).start(tunnel(phase))
-            #expect(answer.text.hasPrefix("VLLM était déjà démarré. Une connexion au port ") && !answer.isError)
+            #expect(answer.text.hasPrefix("VLLM was already started. A connection to port ") && !answer.isError)
             #expect(await tunnels.actions.isEmpty)
         }
         let unconnected = FakeTunnels([tunnel(.up, listening: false)])
         let answer = try await pilot(unconnected, patience: .milliseconds(300)).start(tunnel(.up, listening: false))
-        #expect(answer.text.hasPrefix("VLLM était déjà démarré. Résultat : en panne. ssh tourne depuis ") && answer.isError)
-        #expect(answer.text.contains(", mais c'est un autre programme qui répond sur le port \(port) de ce Mac"))
+        #expect(answer.text.hasPrefix("VLLM was already started. Result: broken. ssh has been running for "
+            + "") && answer.isError)
+        #expect(answer.text.contains(", but another program answers on port \(port) of this Mac"))
         #expect(await unconnected.actions.isEmpty)
     }
 
@@ -71,10 +72,10 @@ struct TunnelPilotTests {
     @Test func onlyTheUserEnablesASessionTunnel() async throws {
         let disabled = tunnel(.stopped, mode: .session, enabled: false)
         let tunnels = FakeTunnels([disabled])
-        for (answer, done) in [(try await pilot(tunnels).start(disabled), "démarré"),
-                               (try await pilot(tunnels).restart(disabled), "relancé")] {
-            #expect(answer.text == "VLLM n'a pas été \(done). Il est désactivé dans Skluz.\nÀ faire : l'utilisateur doit "
-                    + "l'activer dans Skluz ; start_tunnel peut ensuite le démarrer.")
+        for (answer, done) in [(try await pilot(tunnels).start(disabled), "started"),
+                               (try await pilot(tunnels).restart(disabled), "restarted")] {
+            #expect(answer.text == "VLLM was not \(done). It is disabled in Skluz.\nTo do: the user must enable it "
+                + "in Skluz; start_tunnel can then start it.")
             #expect(answer.isError)
         }
         #expect(await tunnels.actions.isEmpty)
@@ -85,19 +86,20 @@ struct TunnelPilotTests {
     /// The probe would succeed against that program.
     @Test func aPortTakenByAnotherProgramStopsEverything() async throws {
         _ = LocalServer(port: port) { LocalServer.say("SSH-2.0\r\n", to: $0) }
-        let text = "Le port \(port) de ce Mac est déjà pris par un autre programme.\nÀ faire : arrêter ce programme (« lsof "
-            + "-nP -iTCP:\(port) -sTCP:LISTEN » le nomme) ou changer le port local du tunnel dans Skluz, puis recommencer."
+        let text = "Port \(port) of this Mac is already taken by another program.\nTo do: stop that program (“lsof "
+            + "-nP -iTCP:\(port) -sTCP:LISTEN” names it) or change the local port of the tunnel in Skluz, then try again."
         for before in [tunnel(.stopped, enabled: false), tunnel(.reconnecting), tunnel(.failed, mode: .session)] {
             let tunnels = FakeTunnels([before])
             let answer = try await pilot(tunnels).start(before)
-            #expect(answer == CommandAnswer(text: "VLLM n'a pas été démarré. \(text)", isError: true, result: "pas démarré, bloqué"))
+            #expect(answer == CommandAnswer(text: "VLLM was not started. \(text)", isError: true, result: "not "
+                + "started, blocked"))
             #expect(await tunnels.actions.isEmpty)
         }
         // Its ssh runs, but only on the other loopback address: it is left alone.
         for before in [tunnel(.up, mode: .session, listening: false), tunnel(.reconnecting)] {
             let tunnels = FakeTunnels([before])
             let answer = try await pilot(tunnels).restart(before)
-            #expect(answer.text == "VLLM n'a pas été relancé. \(text)" && answer.isError)
+            #expect(answer.text == "VLLM was not restarted. \(text)" && answer.isError)
             #expect(await tunnels.actions.isEmpty)
         }
     }
@@ -108,9 +110,9 @@ struct TunnelPilotTests {
         let other = Fixture.tunnel("VLLM secours", localPort: port, listening: true)
         let tunnels = FakeTunnels([tunnel(.stopped, enabled: false), other])
         let answer = try await pilot(tunnels).start(tunnel(.stopped, enabled: false))
-        #expect(answer.text == "VLLM n'a pas été démarré. Le port \(port) de ce Mac est déjà pris par un autre tunnel, « VLLM "
-                + "secours ».\nÀ faire : arrêter cet autre tunnel avec stop_tunnel ou changer le port local de l'un des deux "
-                + "dans Skluz, puis recommencer.")
+        #expect(answer.text == "VLLM was not started. Port \(port) of this Mac is already taken by another tunnel, "
+            + "“VLLM secours”.\nTo do: stop that other tunnel with stop_tunnel or change the local port of one of "
+            + "the two in Skluz, then try again.")
         #expect(answer.isError)
         #expect(await tunnels.actions.isEmpty)
     }
@@ -137,7 +139,7 @@ struct TunnelPilotTests {
         let before = tunnel(.up, listening: true)
         let tunnels = tunnels(before, tunnel(.starting), tunnel(.starting), tunnel(.up, listening: true))
         let answer = try await pilot(tunnels).restart(before)
-        #expect(answer.text.contains(#/^VLLM relancé en \d,\d s\. Une connexion au port \d+ /#) && answer.text.contains(works), "\(answer)")
+        #expect(answer.text.contains(#/^VLLM restarted in \d\.\d s\. A connection to port \d+ /#) && answer.text.contains(works), "\(answer)")
         #expect(!answer.isError)
         #expect(await tunnels.actions == ["restart VLLM"])
     }
@@ -147,7 +149,7 @@ struct TunnelPilotTests {
         let disabled = tunnel(.stopped, enabled: false)
         let tunnels = FakeTunnels([disabled])
         let answer = try await pilot(tunnels).restart(disabled)
-        #expect(answer.text == "VLLM n'a pas été relancé. Il est désactivé dans Skluz.\nÀ faire : l'activer avec start_tunnel.")
+        #expect(answer.text == "VLLM was not restarted. It is disabled in Skluz.\nTo do: enable it with start_tunnel.")
         #expect(answer.isError)
         #expect(await tunnels.actions.isEmpty)
     }
@@ -157,8 +159,8 @@ struct TunnelPilotTests {
         for stopped in [tunnel(.stopped, mode: .session), tunnel(.stopped, mode: .session, autoStart: true), tunnel(.stopped)] {
             let tunnels = FakeTunnels([stopped])
             #expect(try await pilot(tunnels).restart(stopped)
-                    == CommandAnswer(text: "VLLM n'a pas été relancé. Il est arrêté.\nÀ faire : le démarrer avec start_tunnel.",
-                                     isError: true, result: "pas relancé, arrêté"))
+                    == CommandAnswer(text: "VLLM was not restarted. It is stopped.\nTo do: start it with start_tunnel.",
+                                     isError: true, result: "not restarted, stopped"))
             #expect(await tunnels.actions.isEmpty)
         }
     }
@@ -185,7 +187,7 @@ struct TunnelPilotTests {
             }
         }
         let answer = try await pilot(tunnels).start(tunnel(.stopped))
-        #expect(answer.text.contains(#/^VLLM démarré en 1,[2-9] s\. /#) && !answer.isError, "\(answer)")
+        #expect(answer.text.contains(#/^VLLM started in 1\.[2-9] s\. /#) && !answer.isError, "\(answer)")
     }
 
     /// A program that listens on every address leaves this one to ssh, and
@@ -209,39 +211,40 @@ struct TunnelPilotTests {
                                 patience: .init(start: .milliseconds(100), restart: .seconds(1)))
         let began = ContinuousClock.now
         let answer = try await pilot.restart(tunnel(.up))
-        #expect(answer.text.contains(#/^VLLM relancé\. Résultat après 1 s : pas encore établi\. ssh tourne depuis \d+ s et essaie encore, /#), "\(answer)")
-        #expect(answer.isError && answer.result == "pas encore établi")
+        #expect(answer.text.contains(#/^VLLM restarted\. Result after 1 s: not established yet\. ssh has been running for \d+ s and still trying, /#), "\(answer)")
+        #expect(answer.isError && answer.result == "not established yet")
         #expect(ContinuousClock.now - began < .seconds(4))
-        #expect(try await pilot.start(tunnel(.up)).text.hasPrefix("VLLM était déjà démarré. Résultat après 0 s : pas encore établi. "))
+        #expect(try await pilot.start(tunnel(.up)).text.hasPrefix("VLLM was already started. Result after 0 s: not "
+            + "established yet. "))
     }
 
     @Test func theLastErrorComesWithTheFailure() async throws {
         let refused = tunnel(.reconnecting, error: "ssh: connect to host h port 22: Connection refused")
         let waiting = try await pilot(FakeTunnels([refused]), patience: .seconds(1)).start(refused)
-        #expect(waiting.text == "VLLM lancé. Résultat après 1 s : en panne. ssh s'est arrêté et Skluz le relance : tentative 2. "
-                + "Dernière erreur :\n> ssh: connect to host h port 22: Connection refused\nÀ faire : corriger la cause de cette "
-                + "erreur. Skluz réessaie de lui-même ; tunnel_logs donne les lignes précédentes.")
+        #expect(waiting.text == "VLLM launched. Result after 1 s: broken. ssh stopped and Skluz is restarting it: "
+            + "attempt 2. Last error:\n> ssh: connect to host h port 22: Connection refused\nTo do: fix the cause of "
+            + "this error. Skluz keeps trying by itself; tunnel_logs gives the earlier lines.")
         #expect(waiting.isError)
 
         // Skluz has given up: no need to wait.
         let failed = tunnel(.failed, mode: .session, error: "Permission denied (publickey).")
         let began = ContinuousClock.now
         let over = try await pilot(FakeTunnels([failed])).start(failed)
-        #expect(over.text == "VLLM lancé. Résultat : en panne. ssh ne tourne pas et Skluz n'essaie plus de le lancer. Dernière "
-                + "erreur :\n> Permission denied (publickey).\nÀ faire : corriger la cause de cette erreur, puis relancer le "
-                + "tunnel avec restart_tunnel. tunnel_logs donne les lignes précédentes.")
+        #expect(over.text == "VLLM launched. Result: broken. ssh is not running and Skluz no longer tries to start "
+            + "it. Last error:\n> Permission denied (publickey).\nTo do: fix the cause of this error, then restart "
+            + "the tunnel with restart_tunnel. tunnel_logs gives the earlier lines.")
         #expect(over.isError)
         #expect(ContinuousClock.now - began < .seconds(2))
     }
 
     /// Answered at once, and never with a word that leads to approving a key.
     @Test func aHostKeyIsLeftToTheUser() async throws {
-        for (phase, advice) in [(TunnelStatus.Phase.hostKeyUnknown, "l'utilisateur doit l'approuver lui-même"),
-                                (.hostKeyChanged, "ne rien approuver")] {
+        for (phase, advice) in [(TunnelStatus.Phase.hostKeyUnknown, "the user must approve it themselves"),
+                                (.hostKeyChanged, "approve nothing")] {
             let began = ContinuousClock.now
             let answer = try await pilot(FakeTunnels([tunnel(phase)])).restart(tunnel(phase))
-            #expect(answer.text.hasPrefix("VLLM relancé. Résultat : bloqué. La clé d'hôte de serveur.exemple.fr "))
-            #expect(answer.text.contains("À faire : \(advice)") && answer.isError)
+            #expect(answer.text.hasPrefix("VLLM restarted. Result: blocked. The host key of serveur.exemple.fr "))
+            #expect(answer.text.contains("To do: \(advice)") && answer.isError)
             #expect(ContinuousClock.now - began < .seconds(2))
         }
     }
@@ -251,7 +254,7 @@ struct TunnelPilotTests {
         let before = tunnel(.stopped, enabled: false)
         let refusing = tunnels(before, tunnel(.up)) { _ in }
         let refused = try await pilot(refusing).start(before)
-        #expect(refused.text.hasPrefix("VLLM lancé. Résultat : en panne. Le tunnel est établi, mais ne mène à rien. "))
+        #expect(refused.text.hasPrefix("VLLM launched. Result: broken. The tunnel is established, but leads nowhere. "))
         #expect(refused.isError)
     }
 
@@ -260,9 +263,10 @@ struct TunnelPilotTests {
         let before = tunnel(.stopped, enabled: false)
         let holding = tunnels(before, tunnel(.up)) { _ in Thread.sleep(forTimeInterval: 10) }
         let silent = try await pilot(holding).start(before)
-        #expect(silent.text == "VLLM lancé. Résultat : incertain. Le tunnel est établi, mais rien ne réagit au bout. ssh vient "
-                + "de se connecter : le service localhost:8000 est sans doute bloqué, ou serveur.exemple.fr n'arrive pas à le "
-                + "joindre.\nÀ faire : vérifier depuis serveur.exemple.fr que localhost:8000 répond, avant toute nouvelle relance.")
+        #expect(silent.text == "VLLM launched. Result: uncertain. The tunnel is established, but nothing reacts at "
+            + "the other end. ssh has only just connected: the service localhost:8000 is probably stuck, or "
+            + "serveur.exemple.fr cannot reach it.\nTo do: check from serveur.exemple.fr that localhost:8000 "
+            + "answers, before restarting again.")
         #expect(silent.isError)
     }
 
@@ -271,8 +275,8 @@ struct TunnelPilotTests {
         for after in [tunnel(.stopped), tunnel(.stopped, enabled: false)] {
             let tunnels = FakeTunnels([tunnel(.stopped)], afterwards: .success([[after]]))
             let answer = try await pilot(tunnels).start(tunnel(.stopped))
-            #expect(answer.text == "VLLM lancé. Résultat : arrêté. ssh s'est terminé de lui-même, ou quelqu'un a arrêté le tunnel "
-                    + "entre-temps.\nÀ faire : lire tunnel_logs avant de recommencer.")
+            #expect(answer.text == "VLLM launched. Result: stopped. ssh ended by itself, or someone stopped the "
+                + "tunnel in the meantime.\nTo do: read tunnel_logs before trying again.")
             #expect(answer.isError)
         }
     }
@@ -284,7 +288,8 @@ struct TunnelPilotTests {
             TunnelPilot(tunnels: FakeTunnels([before], afterwards: .success([[after]])), patience: .init(unseen: .seconds(1)))
         }
         let up = try await pilot(tunnel(.up, mode: .session, type: .remoteForward)).start(before)
-        #expect(up.text.hasPrefix("VLLM lancé. Résultat après 1 s : non vérifiable d'ici. ssh tourne depuis ") && !up.isError)
+        #expect(up.text.hasPrefix("VLLM launched. Result after 1 s: cannot be checked from here. ssh has been "
+            + "running for ") && !up.isError)
         let failed = try await pilot(tunnel(.failed, mode: .session, type: .remoteForward, error: "remote port forwarding failed"))
             .start(before)
         #expect(failed.text.contains("\n> remote port forwarding failed\n") && failed.isError)
@@ -294,7 +299,7 @@ struct TunnelPilotTests {
         let before = tunnel(.stopped, mode: .session, type: .dynamic)
         let tunnels = tunnels(before, tunnel(.up, mode: .session, type: .dynamic, listening: true), treat: LocalServer.readToTheEnd)
         let answer = try await pilot(tunnels).start(before)
-        #expect(answer.text.contains(#/^VLLM démarré en 0,\d s\. Le proxy SOCKS répond sur le port /#) && !answer.isError, "\(answer)")
+        #expect(answer.text.contains(#/^VLLM started in 0\.\d s\. The SOCKS proxy answers on port /#) && !answer.isError, "\(answer)")
     }
 
     /// The service was out of reach for a moment, or for good.
@@ -304,14 +309,14 @@ struct TunnelPilotTests {
         #expect(try await !pilot(back).restart(tunnel(.up)).isError)
         let gone = FakeTunnels([], service: .unreachable(nil))
         await #expect { try await pilot(gone, patience: .milliseconds(300)).restart(tunnel(.up)) } throws: {
-            $0.localizedDescription == "Aucun tunnel ne s'appelle « VLLM ». Skluz n'en a aucun. Les tunnels Système manquent à "
-                + "cette liste. Service système injoignable."
+            $0.localizedDescription == "No tunnel is named “VLLM”. Skluz has none. System tunnels are missing from "
+                + "this list. System service unreachable."
         }
     }
 
     /// What the daemon refuses is told as it says it.
     @Test func aRefusedActionIsNotFollowed() async throws {
-        let refusal = DaemonClientError.refused("Modification réservée aux administrateurs de ce Mac.")
+        let refusal = DaemonClientError.refused("Only the administrators of this Mac can make changes.")
         let tunnels = FakeTunnels([tunnel(.up)], afterwards: .failure(refusal))
         await #expect(throws: refusal) { try await pilot(tunnels).restart(tunnel(.up)) }
         await #expect(throws: refusal) { try await pilot(tunnels).stop(tunnel(.up)) }
@@ -323,9 +328,9 @@ struct TunnelPilotTests {
 
     /// The model must not promise what will not last.
     @Test func aStopSaysWhetherItLasts() async throws {
-        let system = "Arrêt durable : il est désactivé et le restera après un redémarrage du Mac."
-        let session = "Arrêt durable : Skluz ne le démarrera pas de lui-même."
-        let brief = "Arrêt provisoire : Skluz le démarrera de lui-même à son prochain lancement."
+        let system = "Lasting stop: it is disabled and will stay so after the Mac restarts."
+        let session = "Lasting stop: Skluz will not start it by itself."
+        let brief = "Temporary stop: Skluz will start it by itself the next time it opens."
         for (before, after, text) in [
             (tunnel(.up), tunnel(.stopped, enabled: false), system),
             (tunnel(.reconnecting), tunnel(.stopped, enabled: false), system),
@@ -338,14 +343,16 @@ struct TunnelPilotTests {
             (tunnel(.up, mode: .session, enabled: false, autoStart: true), tunnel(.stopped, mode: .session, enabled: false), session)
         ] {
             let tunnels = FakeTunnels([before], afterwards: .success([[after]]))
-            #expect(try await pilot(tunnels).stop(before) == CommandAnswer(text: "VLLM arrêté. \(text)", result: "arrêté"))
+            #expect(try await pilot(tunnels).stop(before) == CommandAnswer(text: "VLLM stopped. "
+                + "\(text)", result: "stopped"))
             #expect(await tunnels.actions == ["stop VLLM"])
         }
         #expect(!tunnel(.up, autoStart: true).startsWithApp)
         for (stopped, text) in [(tunnel(.stopped, enabled: false), system), (tunnel(.stopped, mode: .session), session),
                                 (tunnel(.stopped, mode: .session, autoStart: true), brief)] {
             let tunnels = FakeTunnels([stopped])
-            #expect(try await pilot(tunnels).stop(stopped) == CommandAnswer(text: "VLLM était déjà arrêté. \(text)", result: "déjà arrêté"))
+            #expect(try await pilot(tunnels).stop(stopped) == CommandAnswer(text: "VLLM was already stopped. "
+                + "\(text)", result: "already stopped"))
             #expect(await tunnels.actions.isEmpty)
         }
     }
@@ -353,7 +360,7 @@ struct TunnelPilotTests {
     @Test func aTunnelStartedAgainIsNotStopped() async throws {
         for after in [tunnel(.starting), tunnel(.up), tunnel(.reconnecting)] {
             let answer = try await pilot(FakeTunnels([tunnel(.up)], afterwards: .success([[after]]))).stop(tunnel(.up))
-            #expect(answer.text == "VLLM n'est pas arrêté : quelqu'un l'a démarré de nouveau entre-temps." && answer.isError)
+            #expect(answer.text == "VLLM is not stopped: someone started it again in the meantime." && answer.isError)
         }
         let gone = FakeTunnels([tunnel(.up)], afterwards: .success([[]]))
         await #expect(throws: TunnelLookup.Failure.self) { try await pilot(gone).stop(tunnel(.up)) }

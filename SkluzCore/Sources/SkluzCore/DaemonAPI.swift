@@ -2,7 +2,7 @@ import Foundation
 
 /// XPC contract between skluzd and its clients (`PLAN_SKLUZD.md` phase 4).
 /// Payloads travel as JSON `Data` to keep the interface simple; mutations
-/// reply with an error message, `nil` on success.
+/// reply with an error message (`BilingualText.wire`), `nil` on success.
 @objc public protocol SkluzDaemonProtocol {
     func version(reply: @escaping @Sendable (String) -> Void)
     /// JSON `[TunnelConfig]`: the System tunnels of the daemon config.
@@ -108,20 +108,54 @@ public enum DaemonAPI {
     }
 }
 
+extension DaemonStatus {
+    /// Without the French texts, for `skluz status --json`.
+    public var inEnglish: DaemonStatus {
+        func english(_ text: BilingualText?) -> BilingualText? { text.map { BilingualText($0.english) } }
+        var status = self
+        status.configProblem = english(configProblem)
+        for index in tunnels.indices {
+            status.tunnels[index].lastError = english(tunnels[index].lastError)
+            status.tunnels[index].forwardError = english(tunnels[index].forwardError)
+        }
+        return status
+    }
+}
+
 /// Snapshot returned by `status()`.
 public struct DaemonStatus: Codable, Equatable, Sendable {
     public var version: String
     /// `CFBundleVersion`; absent from daemons before phase 8.
     public var build: String?
     /// Why no tunnel runs, when the daemon refused its config.
-    public var configProblem: String?
+    public var configProblem: BilingualText?
     public var tunnels: [TunnelStatus]
 
-    public init(version: String, build: String? = nil, configProblem: String?, tunnels: [TunnelStatus]) {
+    public init(version: String, build: String? = nil, configProblem: BilingualText?, tunnels: [TunnelStatus]) {
         self.version = version
         self.build = build
         self.configProblem = configProblem
         self.tunnels = tunnels
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, build, configProblem, configProblemFrench, tunnels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(String.self, forKey: .version)
+        build = try c.decodeIfPresent(String.self, forKey: .build)
+        configProblem = try c.decodeText(forKey: .configProblem, french: .configProblemFrench)
+        tunnels = try c.decode([TunnelStatus].self, forKey: .tunnels)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(build, forKey: .build)
+        try c.encode(configProblem, forKey: .configProblem, french: .configProblemFrench)
+        try c.encode(tunnels, forKey: .tunnels)
     }
 }
 
@@ -143,9 +177,9 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
     public var pid: Int32?
     /// Start of the current run, when `up`.
     public var since: Date?
-    public var lastError: String?
+    public var lastError: BilingualText?
     /// Set while ssh runs if the server recently refused forwarded connections.
-    public var forwardError: String?
+    public var forwardError: BilingualText?
     /// How many it refused since ssh runs; `nil` when they are not counted.
     public var forwardErrors: Int?
     /// Whether ssh holds its local port, while it runs: it only opens it once
@@ -157,7 +191,7 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
     public var reconnections: Int
 
     public init(id: UUID, name: String, localPort: Int, enabled: Bool = true, phase: Phase, pid: Int32?,
-                since: Date?, lastError: String?, reconnections: Int) {
+                since: Date?, lastError: BilingualText?, reconnections: Int) {
         self.id = id
         self.name = name
         self.localPort = localPort
@@ -169,7 +203,7 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
         self.reconnections = reconnections
     }
 
-    public init(tunnel: TunnelConfig, state: TunnelState?, lastError: String?, reconnections: Int) {
+    public init(tunnel: TunnelConfig, state: TunnelState?, lastError: BilingualText?, reconnections: Int) {
         let phase: Phase
         var attempt: Int?
         var pid: Int32?
@@ -193,7 +227,7 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, localPort, enabled, phase, pid, since, lastError, forwardError, reconnections
-        case forwardErrors, listening, attempt
+        case forwardErrors, listening, attempt, lastErrorFrench, forwardErrorFrench
     }
 
     /// `enabled` came after phase 4: a daemon that does not send it only
@@ -208,11 +242,28 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
         phase = try c.decode(Phase.self, forKey: .phase)
         pid = try c.decodeIfPresent(Int32.self, forKey: .pid)
         since = try c.decodeIfPresent(Date.self, forKey: .since)
-        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
-        forwardError = try c.decodeIfPresent(String.self, forKey: .forwardError)
+        lastError = try c.decodeText(forKey: .lastError, french: .lastErrorFrench)
+        forwardError = try c.decodeText(forKey: .forwardError, french: .forwardErrorFrench)
         reconnections = try c.decode(Int.self, forKey: .reconnections)
         forwardErrors = try c.decodeIfPresent(Int.self, forKey: .forwardErrors)
         listening = try c.decodeIfPresent(Bool.self, forKey: .listening)
         attempt = try c.decodeIfPresent(Int.self, forKey: .attempt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(localPort, forKey: .localPort)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(phase, forKey: .phase)
+        try c.encodeIfPresent(pid, forKey: .pid)
+        try c.encodeIfPresent(since, forKey: .since)
+        try c.encode(lastError, forKey: .lastError, french: .lastErrorFrench)
+        try c.encode(forwardError, forKey: .forwardError, french: .forwardErrorFrench)
+        try c.encodeIfPresent(forwardErrors, forKey: .forwardErrors)
+        try c.encodeIfPresent(listening, forKey: .listening)
+        try c.encodeIfPresent(attempt, forKey: .attempt)
+        try c.encode(reconnections, forKey: .reconnections)
     }
 }

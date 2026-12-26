@@ -17,27 +17,30 @@ public struct ManagedKey: Codable, Equatable, Sendable {
     }
 }
 
-public enum ManagedKeyError: Error, Equatable, LocalizedError {
+public enum ManagedKeyError: Error, Equatable, BilingualError {
     case alreadyExists(String)
     case notFound(String)
     case passphraseProtected
-    case invalidKey(String)
+    case invalidKey(BilingualText)
     case toolFailed(String)
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         switch self {
         case .alreadyExists(let name):
-            "Une clé « \(name) » existe déjà."
+            BilingualText(french: "Une clé « \(name) » existe déjà.", english: "A key named “\(name)” already exists.")
         case .notFound(let name):
-            "Aucune clé « \(name) »."
+            BilingualText(french: "Aucune clé « \(name) ».", english: "No key named “\(name)”.")
         case .passphraseProtected:
-            "Clé refusée : elle est protégée par une passphrase. Le service système démarre avant toute "
-                + "ouverture de session et ne peut pas la déverrouiller : utilisez une clé dédiée sans passphrase, "
-                + "restreinte côté serveur."
+            BilingualText(
+                french: "Clé refusée : elle est protégée par une passphrase. Le service système démarre avant toute "
+                    + "ouverture de session et ne peut pas la déverrouiller : utilisez une clé dédiée sans passphrase, "
+                    + "restreinte côté serveur.",
+                english: "Key refused: it is protected by a passphrase. The system service starts before anyone logs in "
+                    + "and cannot unlock it: use a dedicated key without a passphrase, restricted on the server.")
         case .invalidKey(let detail):
-            "Clé privée invalide : \(detail)"
+            BilingualText(french: "Clé privée invalide : \(detail.french)", english: "Invalid private key: \(detail.english)")
         case .toolFailed(let detail):
-            "ssh-keygen a échoué : \(detail)"
+            BilingualText(french: "ssh-keygen a échoué : \(detail)", english: "ssh-keygen failed: \(detail)")
         }
     }
 }
@@ -87,7 +90,7 @@ public enum ManagedKeys {
     public static func importKey(name: String, privateKey: Data, _ paths: SystemPaths,
                                  ownership: FileOwnership) throws -> ManagedKey {
         try SSHCommandBuilder.validateKeyName(name)
-        guard privateKey.count <= maxPrivateKeySize else { throw ManagedKeyError.invalidKey("fichier trop gros") }
+        guard privateKey.count <= maxPrivateKeySize else { throw ManagedKeyError.invalidKey(BilingualText(french: "fichier trop gros", english: "file too large")) }
         let key = paths.keyFile(named: name)
         guard !exists(key), !exists(paths.keyFile(named: name + ".pub")) else {
             throw ManagedKeyError.alreadyExists(name)
@@ -104,7 +107,8 @@ public enum ManagedKeys {
             if detail.localizedCaseInsensitiveContains("passphrase") {
                 throw ManagedKeyError.passphraseProtected
             }
-            throw ManagedKeyError.invalidKey(detail.isEmpty ? "format non reconnu" : detail)
+            throw ManagedKeyError.invalidKey(
+                detail.isEmpty ? BilingualText(french: "format non reconnu", english: "unknown format") : BilingualText(detail))
         }
         let derived = String(decoding: output.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 

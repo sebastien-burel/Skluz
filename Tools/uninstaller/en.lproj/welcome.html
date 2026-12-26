@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<style>body { font: 13px -apple-system, sans-serif; line-height: 1.45; } h2 { font-size: 15px; } li { margin: 3px 0; }</style>
+</head><body>
+<h2>This program uninstalls Skluz</h2>
+<p>Nothing gets installed: the macOS Installer names its button “Install”, but
+clicking it <strong>starts the uninstallation</strong>.</p>
+<p>What will be deleted:</p>
+<ul>
+  <li>the system service of Skluz and its System tunnels, stopped cleanly;</li>
+  <li>the app <code>/Applications/Skluz.app</code>, quit for every user;</li>
+  <li>the <code>skluz</code> command (<code>/usr/local/bin/skluz</code>).</li>
+</ul>
+<p>What is <strong>kept</strong>, unless you tick the option under
+“Customize”:</p>
+<ul>
+  <li>the system configuration: System tunnels, dedicated keys and approved
+      host keys, so that a new installation finds them again.</li>
+</ul>
+<p>The Session tunnels of each user are never touched.</p>
+</body></html>

@@ -24,7 +24,7 @@ public enum InstallationCheck {
         "Contents/Resources/skluz-uninstall.sh"
     ]
 
-    public struct Problem: Error, Equatable, Sendable, LocalizedError {
+    public struct Problem: Error, Equatable, Sendable, BilingualError {
         public enum Issue: Equatable, Sendable {
             case missing
             case symbolicLink
@@ -39,17 +39,23 @@ public enum InstallationCheck {
         public let issue: Issue
         public let bundlePath: String
 
-        public var errorDescription: String? { message }
-
-        public var message: String {
+        public var text: BilingualText {
             let detail = switch issue {
-            case .missing:                    "est introuvable"
-            case .symbolicLink:               "est un lien symbolique"
-            case .wrongOwner:                 "n'appartient pas à root"
-            case .writableByOthers:           "est modifiable par d'autres que root"
-            case .unsafeAncestor:             "permet à d'autres que root ou le groupe admin de remplacer l'app"
+            case .missing:
+                BilingualText(french: "est introuvable", english: "is missing")
+            case .symbolicLink:
+                BilingualText(french: "est un lien symbolique", english: "is a symbolic link")
+            case .wrongOwner:
+                BilingualText(french: "n'appartient pas à root", english: "does not belong to root")
+            case .writableByOthers:
+                BilingualText(french: "est modifiable par d'autres que root", english: "can be modified by others than root")
+            case .unsafeAncestor:
+                BilingualText(french: "permet à d'autres que root ou le groupe admin de remplacer l'app",
+                              english: "lets others than root or the admin group replace the app")
             }
-            return "« \(path) » \(detail) : le service système exige une app installée au nom de root."
+            return BilingualText(
+                french: "« \(path) » \(detail.french) : le service système exige une app installée au nom de root.",
+                english: "“\(path)” \(detail.english): the system service requires an app owned by root.")
         }
 
         /// Hands the whole bundle to root, read-only for everyone else.

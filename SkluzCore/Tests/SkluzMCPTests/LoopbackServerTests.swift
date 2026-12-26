@@ -170,7 +170,7 @@ struct LoopbackServerTests {
         let refused = try await ask(nil)
         #expect(refused.status == 401 && refused.text.isEmpty)
         let list = try await ask(token)
-        #expect(list.status == 200 && list.text.contains("1 tunnel, 1 actif.") && list.text.contains(#""id":7"#))
+        #expect(list.status == 200 && list.text.contains("1 tunnel, 1 up.") && list.text.contains(#""id":7"#))
 
         await server.stop()
         await #expect(throws: URLError.self) { try await ask(token) }

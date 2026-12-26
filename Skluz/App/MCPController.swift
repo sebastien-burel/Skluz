@@ -114,7 +114,7 @@ final class MCPController {
         do {
             try edited.save(to: url)
         } catch {
-            settingsError = "Enregistrement impossible : \(error.localizedDescription)"
+            settingsError = String(localized: "Could not save: \(error.localizedDescription)")
             return
         }
         settings = edited
@@ -161,7 +161,8 @@ final class MCPController {
     }
 }
 
-/// The tunnels as the menu shows them, for the MCP server.
+/// The tunnels as the menu shows them, for the MCP server, whose answers are in
+/// English like the definitions of its commands.
 private struct AppTunnels: TunnelControlling {
     let session: TunnelsViewModel
     let system: SystemTunnelsModel
@@ -171,9 +172,9 @@ private struct AppTunnels: TunnelControlling {
         let service: TunnelOverview.Service = if !system.isServiceEnabled {
             .disabled
         } else if let status = system.status {
-            .running(version: status.version, configProblem: status.configProblem)
+            .running(version: status.version, configProblem: status.configProblem?.english)
         } else {
-            .unreachable(system.lastError)
+            .unreachable(system.lastError?.english)
         }
         var tunnels = system.tunnels.compactMap { tunnel in
             system.status(for: tunnel.id).map { TunnelSnapshot(tunnel: tunnel, status: $0) }

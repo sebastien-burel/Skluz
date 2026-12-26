@@ -1,23 +1,29 @@
 import Foundation
 
-public enum DaemonClientError: Error, Equatable, LocalizedError {
+public enum DaemonClientError: Error, Equatable, BilingualError {
     /// The connection failed: daemon not running, or one side refused the
     /// other's code signature.
-    case unreachable(String)
+    case unreachable(BilingualText)
     /// The daemon refused the request.
-    case refused(String)
+    case refused(BilingualText)
     case invalidReply
     /// The daemon does not run the version of the app: it may lack a call.
     case outdated
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         switch self {
-        case .unreachable(let detail): "Service système injoignable : \(detail)"
-        case .refused(let message):    message
-        case .invalidReply:            "Réponse invalide du service système."
+        case .unreachable(let detail):
+            BilingualText(french: "Service système injoignable : \(detail.french)", english: "System service unreachable: \(detail.english)")
+        case .refused(let message):
+            message
+        case .invalidReply:
+            BilingualText(french: "Réponse invalide du service système.", english: "Invalid reply from the system service.")
         case .outdated:
-            "Le service système n'a pas encore la version de l'app. S'il se met à jour, réessayer dans quelques "
-                + "secondes ; sinon, voir « Service système » dans les Préférences de Skluz."
+            BilingualText(
+                french: "Le service système n'a pas encore la version de l'app. S'il se met à jour, réessayer dans quelques "
+                    + "secondes ; sinon, voir « Service système » dans les Préférences de Skluz.",
+                english: "The system service does not run the version of the app yet. If it is updating, try again in a few "
+                    + "seconds; otherwise, see “System service” in the Settings of Skluz.")
         }
     }
 }
@@ -168,7 +174,7 @@ public final class DaemonClient: @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             let once = Once(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in
-                once.resume(.failure(DaemonClientError.unreachable(error.localizedDescription)))
+                once.resume(.failure(DaemonClientError.unreachable(BilingualText(describing: error))))
             }
             guard let daemon = proxy as? SkluzDaemonProtocol else {
                 once.resume(.failure(DaemonClientError.invalidReply))
@@ -179,7 +185,7 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     private static func decode<T: Decodable>(_ data: Data?, _ error: String?) -> Result<T, Error> {
-        if let error { return .failure(DaemonClientError.refused(error)) }
+        if let error { return .failure(DaemonClientError.refused(BilingualText(wire: error))) }
         guard let data, let value = try? DaemonAPI.decoder().decode(T.self, from: data) else {
             return .failure(DaemonClientError.invalidReply)
         }
@@ -187,6 +193,6 @@ public final class DaemonClient: @unchecked Sendable {
     }
 
     private static func check(_ error: String?) -> Result<Void, Error> {
-        error.map { .failure(DaemonClientError.refused($0)) } ?? .success(())
+        error.map { .failure(DaemonClientError.refused(BilingualText(wire: $0))) } ?? .success(())
     }
 }

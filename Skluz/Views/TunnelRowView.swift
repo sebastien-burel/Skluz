@@ -32,7 +32,7 @@ struct TunnelRowView: View {
                 Image(systemName: "pencil")
             }
             .buttonStyle(.borderless)
-            .help("Éditer")
+            .help("Edit")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -57,18 +57,18 @@ struct TunnelRowView: View {
 
     private var stateLabel: String {
         switch state {
-        case .stopped:      tunnel.enabled ? "Arrêté" : "Désactivé"
-        case .starting:     "Démarrage…"
-        case .running:      "En cours"
-        case .failed(let reason, _): "Échec : \(reason)"
-        case .reconnecting(let n):   "Reconnexion (tentative \(n))…"
+        case .stopped:      tunnel.enabled ? String(localized: "Stopped") : String(localized: "Disabled")
+        case .starting:     String(localized: "Starting…")
+        case .running:      String(localized: "Running")
+        case .failed(let reason, _): String(localized: "Failed: \(reason.localized)")
+        case .reconnecting(let n):   String(localized: "Reconnecting (attempt \(n))…")
         }
     }
 
     private var toggleLabel: String {
         switch state {
-        case .running, .starting, .reconnecting: "Stop"
-        case .stopped, .failed:                  "Start"
+        case .running, .starting, .reconnecting: String(localized: "Stop")
+        case .stopped, .failed:                  String(localized: "Start")
         }
     }
 

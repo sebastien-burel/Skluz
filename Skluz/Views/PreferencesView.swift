@@ -25,7 +25,7 @@ struct PreferencesView: View {
                     try LaunchAtLoginManager.setEnabled(newValue)
                     errorMessage = nil
                 } catch {
-                    errorMessage = "Échec : \(error.localizedDescription)"
+                    errorMessage = failure(error)
                 }
                 status = LaunchAtLoginManager.status
             }
@@ -35,18 +35,18 @@ struct PreferencesView: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Démarrage") {
-                    Toggle("Lancer Skluz à l'ouverture de session", isOn: launchAtLogin)
+                Section("Startup") {
+                    Toggle("Open Skluz at login", isOn: launchAtLogin)
 
                     if status == .requiresApproval {
                         VStack(alignment: .leading, spacing: 6) {
                             Label(
-                                "Approbation requise dans Réglages Système → Général → Ouverture.",
+                                "Approval needed in System Settings → General → Login Items.",
                                 systemImage: "exclamationmark.triangle"
                             )
                             .font(.caption)
                             .foregroundStyle(.orange)
-                            Button("Ouvrir les Réglages Système") {
+                            Button("Open System Settings") {
                                 LaunchAtLoginManager.openLoginItemsSettings()
                             }
                             .controlSize(.small)
@@ -60,18 +60,18 @@ struct PreferencesView: View {
                     }
                 }
 
-                Section("Service système (sans ouverture de session)") {
-                    Text("Ouvre les tunnels Système dès le démarrage du Mac, même sans session ouverte.")
+                Section("System service (no login needed)") {
+                    Text("Opens System tunnels as soon as the Mac starts, even when nobody is logged in.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    LabeledContent("État", value: DaemonManager.describe(daemonStatus))
+                    LabeledContent("Status", value: DaemonManager.describe(daemonStatus))
                     if let status = system.status {
-                        LabeledContent("Version du service") {
+                        LabeledContent("Service version") {
                             let daemon = "\(status.version) (\(status.build ?? "?"))"
                             if system.isDaemonUpToDate {
                                 Text(daemon)
                             } else {
-                                Text("\(daemon) — différente de l'app (\(appVersion))")
+                                Text("\(daemon) — not the version of the app (\(appVersion))")
                                     .foregroundStyle(.orange)
                             }
                         }
@@ -87,7 +87,7 @@ struct PreferencesView: View {
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                             Spacer()
-                            Button("Relancer Skluz") { DaemonManager.relaunch() }
+                            Button("Relaunch Skluz") { DaemonManager.relaunch() }
                                 .controlSize(.small)
                         }
                     }
@@ -101,9 +101,9 @@ struct PreferencesView: View {
 
                     if DaemonManager.isInstalledInApplications, let problem = installationProblem {
                         VStack(alignment: .leading, spacing: 4) {
-                            Label(problem.message, systemImage: "lock.trianglebadge.exclamationmark")
+                            Label(problem.text.localized, systemImage: "lock.trianglebadge.exclamationmark")
                                 .foregroundStyle(.orange)
-                            Text("Dans le Terminal :")
+                            Text("In Terminal:")
                                 .foregroundStyle(.secondary)
                             Text(problem.fixCommand)
                                 .font(.caption.monospaced())
@@ -114,8 +114,10 @@ struct PreferencesView: View {
 
                     if daemonStatus == .requiresApproval {
                         Label(
-                            "Autorisez « Skluz » dans Réglages Système → Général → Ouverture et extensions → "
-                                + "Autoriser en arrière-plan.",
+                            """
+                            Allow “Skluz” in System Settings → General → Login Items & Extensions → Allow in the \
+                            Background.
+                            """,
                             systemImage: "exclamationmark.triangle"
                         )
                         .font(.caption)
@@ -125,32 +127,34 @@ struct PreferencesView: View {
                     HStack {
                         switch daemonStatus {
                         case .enabled, .requiresApproval:
-                            Button("Désactiver") { runDaemonAction(DaemonManager.unregister) }
+                            Button("Turn Off") { runDaemonAction(DaemonManager.unregister) }
                         default:
-                            Button("Activer") { runDaemonAction(DaemonManager.register) }
+                            Button("Turn On") { runDaemonAction(DaemonManager.register) }
                                 .disabled(installationProblem != nil || DaemonManager.isRunningStaleBundle)
                         }
                         if daemonStatus == .requiresApproval {
-                            Button("Ouvrir les réglages") { DaemonManager.openSettings() }
+                            Button("Open Settings") { DaemonManager.openSettings() }
                         }
                         Spacer()
                         if daemonStatus == .enabled || daemonStatus == .requiresApproval {
-                            Button("Supprimer le service système…", role: .destructive) { isConfirmingRemoval = true }
+                            Button("Delete System Service…", role: .destructive) { isConfirmingRemoval = true }
                         }
                     }
                     .controlSize(.small)
-                    .confirmationDialog("Supprimer le service système ?", isPresented: $isConfirmingRemoval) {
-                        Button("Supprimer le service, garder la configuration") {
+                    .confirmationDialog("Delete the system service?", isPresented: $isConfirmingRemoval) {
+                        Button("Delete Service, Keep Configuration") {
                             runDaemonAction(DaemonManager.unregister)
                         }
-                        Button("Supprimer le service et sa configuration", role: .destructive) {
+                        Button("Delete Service and Configuration", role: .destructive) {
                             removeServiceAndConfiguration()
                         }
                         .disabled(!system.canManage)
                     } message: {
-                        Text("Les tunnels Système s'arrêtent. Supprimer la configuration efface aussi "
-                             + "/Library/Application Support/Skluz (tunnels, clés dédiées, known_hosts) et "
-                             + "/usr/local/bin/skluz : les clés ne pourront pas être récupérées.")
+                        Text("""
+                            System tunnels stop. Deleting the configuration also erases /Library/Application \
+                            Support/Skluz (tunnels, dedicated keys, known_hosts) and /usr/local/bin/skluz: the keys \
+                            cannot be recovered.
+                            """)
                     }
                     // The service is tied to the bundle ID, not the location:
                     // only the installed copy may manage it.
@@ -163,16 +167,16 @@ struct PreferencesView: View {
                     }
 
                     if daemonStatus == .enabled {
-                        LabeledContent("Commande skluz") {
+                        LabeledContent("skluz command") {
                             if system.isCommandLineToolInstalled || cliInstalled {
-                                Text("/usr/local/bin/skluz").font(.caption.monospaced())
+                                Text(verbatim: "/usr/local/bin/skluz").font(.caption.monospaced())
                             } else {
-                                Button("Installer dans /usr/local/bin") { installCommandLineTool() }
+                                Button("Install in /usr/local/bin") { installCommandLineTool() }
                                     .controlSize(.small)
                                     .disabled(!system.canManage)
                             }
                         }
-                        Button("Passer des tunnels en mode Système…") {
+                        Button("Move Tunnels to System Mode…") {
                             dismiss()
                             onOpenMigration()
                         }
@@ -183,21 +187,25 @@ struct PreferencesView: View {
 
                 MCPSection(mcp: mcp)
 
-                Section("Désinstallation") {
+                Section("Uninstall") {
                     if system.canManage {
-                        Button("Désinstaller Skluz…", role: .destructive) { isConfirmingUninstall = true }
+                        Button("Uninstall Skluz…", role: .destructive) { isConfirmingUninstall = true }
                             .controlSize(.small)
-                            .confirmationDialog("Désinstaller Skluz ?", isPresented: $isConfirmingUninstall) {
-                                Button("Désinstaller, garder la configuration") { uninstallApp(purge: false) }
-                                Button("Désinstaller et tout effacer", role: .destructive) { uninstallApp(purge: true) }
+                            .confirmationDialog("Uninstall Skluz?", isPresented: $isConfirmingUninstall) {
+                                Button("Uninstall, Keep Configuration") { uninstallApp(purge: false) }
+                                Button("Uninstall and Erase Everything", role: .destructive) { uninstallApp(purge: true) }
                             } message: {
-                                Text("Le service système et ses tunnels s'arrêtent, puis l'app et la commande skluz sont "
-                                     + "supprimées. Garder la configuration permet de retrouver tunnels et clés en "
-                                     + "réinstallant ; tout effacer supprime aussi les clés dédiées, définitivement.")
+                                Text("""
+                                    The system service and its tunnels stop, then the app and the skluz command are \
+                                    deleted. If you keep the configuration, reinstalling brings tunnels and keys back; \
+                                    erasing everything also deletes the dedicated keys, for good.
+                                    """)
                             }
                     } else {
-                        Text("Dans le Terminal : sudo skluz uninstall (--purge pour effacer aussi la configuration), "
-                             + "ou le paquet « Skluz — Désinstallation ».")
+                        Text("""
+                            In Terminal: sudo skluz uninstall (--purge to erase the configuration too), or the \
+                            “Skluz — Uninstall” package.
+                            """)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -209,7 +217,7 @@ struct PreferencesView: View {
 
                 Section {
                     LabeledContent("Version", value: appVersion)
-                    LabeledContent("Éditeur", value: "Haruni SAS")
+                    LabeledContent("Publisher", value: "Haruni SAS")
                 }
             }
             .formStyle(.grouped)
@@ -219,7 +227,7 @@ struct PreferencesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Fermer") { dismiss() }
+                Button("Close") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 16)
@@ -245,7 +253,7 @@ struct PreferencesView: View {
                 try await system.purgeConfiguration()
                 runDaemonAction(DaemonManager.unregister)
             } catch {
-                daemonError = "Échec : \(error.localizedDescription)"
+                daemonError = failure(error)
             }
         }
     }
@@ -257,7 +265,7 @@ struct PreferencesView: View {
                 try await system.uninstallApp(purge: purge)
                 uninstallError = nil
             } catch {
-                uninstallError = "Échec : \(error.localizedDescription)"
+                uninstallError = failure(error)
             }
         }
     }
@@ -269,9 +277,13 @@ struct PreferencesView: View {
                 cliInstalled = true
                 daemonError = nil
             } catch {
-                daemonError = "Échec : \(error.localizedDescription)"
+                daemonError = failure(error)
             }
         }
+    }
+
+    private func failure(_ error: Error) -> String {
+        String(localized: "Failed: \(error.localizedDescription)")
     }
 
     private func runDaemonAction(_ action: () throws -> Void) {
@@ -279,7 +291,7 @@ struct PreferencesView: View {
             try action()
             daemonError = nil
         } catch {
-            daemonError = "Échec : \(error.localizedDescription)"
+            daemonError = failure(error)
         }
         daemonStatus = DaemonManager.status
     }

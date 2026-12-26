@@ -148,5 +148,6 @@ Signature Developer ID + notarisation : voir `NOTARIZATION.md`.
 ## Langue
 
 - Conversations et issues internes : **français** (Sébastien est francophone, le plan est en français).
+- Documentation publique (`README.md`, `docs/MCP.md`, `docs/SKLUZD.md`) : **anglais**, avec une version française (`*.fr.md`) à tenir à jour en même temps. Les plans restent en français.
 - Identifiants, commentaires de code, messages de commit : **anglais** (cf. préférences globales).
-- Strings d'UI utilisateur : français par défaut en v1. Une localisation breton (`br`) est listée en extension future (cf. §13 du plan), à ignorer pour l'instant.
+- Strings d'UI : **anglais dans le code** (langue source et de repli), français dans `Skluz/Localizable.xcstrings`, à compléter à chaque nouveau texte (`LocalizationTests` le vérifie) ; `String(localized:)` hors des littéraux SwiftUI, `Text(verbatim:)` pour ce qui ne se traduit pas. Les messages de `SkluzCore`, de `skluzd` et de la CLI sont des `BilingualText` : le daemon root ne connaît pas la langue de qui le lit, il envoie les deux. Définitions et réponses MCP, journaux (`Log`, `logger`), `skluz status --json` : **anglais seulement**. Une localisation breton (`br`) est listée en extension future (cf. §13 du plan), à ignorer pour l'instant.

@@ -15,16 +15,17 @@ public struct HostKey: Codable, Hashable, Sendable {
     }
 }
 
-public enum HostKeyError: Error, Equatable, LocalizedError {
+public enum HostKeyError: Error, Equatable, BilingualError {
     case noKeys(String)
     case invalidKey
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         switch self {
         case .noKeys(let detail):
-            "Aucune clé d'hôte reçue\(detail.isEmpty ? "" : " : \(detail)")."
+            BilingualText(french: "Aucune clé d'hôte reçue\(detail.isEmpty ? "" : " : \(detail)").",
+                          english: "No host key received\(detail.isEmpty ? "" : ": \(detail)").")
         case .invalidKey:
-            "Clé d'hôte invalide."
+            BilingualText(french: "Clé d'hôte invalide.", english: "Invalid host key.")
         }
     }
 }

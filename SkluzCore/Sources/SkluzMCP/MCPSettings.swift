@@ -4,18 +4,24 @@ import SkluzCore
 
 /// Why `mcp.json` cannot be used. The server then stays off; turning it on
 /// again writes new settings, with a new token.
-public enum MCPSettingsError: Error, Equatable, LocalizedError {
+public enum MCPSettingsError: Error, Equatable, BilingualError {
     case unreadable
     case unknownVersion(Int)
     case noToken
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         let problem = switch self {
-        case .unreadable:                  "mcp.json est illisible"
-        case .unknownVersion(let version): "mcp.json vient d'une autre version de Skluz (format \(version))"
-        case .noToken:                     "mcp.json n'a pas de jeton valable"
+        case .unreadable:
+            BilingualText(french: "mcp.json est illisible", english: "mcp.json is unreadable")
+        case .unknownVersion(let version):
+            BilingualText(french: "mcp.json vient d'une autre version de Skluz (format \(version))",
+                          english: "mcp.json comes from another version of Skluz (format \(version))")
+        case .noToken:
+            BilingualText(french: "mcp.json n'a pas de jeton valable", english: "mcp.json has no valid token")
         }
-        return "\(problem) : l'accès reste fermé. L'ouvrir de nouveau crée un nouveau jeton."
+        return BilingualText(
+            french: "\(problem.french) : l'accès reste fermé. L'ouvrir de nouveau crée un nouveau jeton.",
+            english: "\(problem.english): access stays closed. Opening it again creates a new token.")
     }
 }
 

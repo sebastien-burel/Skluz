@@ -1,0 +1,5 @@
+"TITLE" = "Skluz — Désinstallation";
+"UNINSTALL_TITLE" = "Désinstaller Skluz";
+"UNINSTALL_DESCRIPTION" = "Arrête le service système, supprime l'app et la commande skluz. La configuration système est conservée.";
+"PURGE_TITLE" = "Effacer aussi la configuration système";
+"PURGE_DESCRIPTION" = "Supprime aussi les tunnels Système, les clés dédiées et known_hosts. Les clés sont perdues : retirez leurs lignes des authorized_keys des serveurs.";

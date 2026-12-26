@@ -19,32 +19,38 @@ public struct FileOwnership: Hashable, Sendable {
 /// A daemon file that cannot be trusted. The daemon then starts no tunnel and
 /// reports the problem; it never repairs permissions itself (they may reveal
 /// tampering or a leaked key).
-public struct SystemLayoutProblem: Error, Equatable, Sendable, LocalizedError {
+public struct SystemLayoutProblem: Error, Equatable, Sendable, BilingualError {
     public enum Issue: Equatable, Sendable {
         case symbolicLink
         case wrongType(expectedDirectory: Bool)
         case wrongOwner(uid: uid_t)
         case tooPermissive(mode: mode_t, expected: mode_t)
-        case ioError(String)
+        case ioError(BilingualText)
     }
 
     public let path: String
     public let issue: Issue
 
-    public var errorDescription: String? { message }
-
-    public var message: String {
+    public var text: BilingualText {
         switch issue {
         case .symbolicLink:
-            "« \(path) » est un lien symbolique, refusé — corriger avec : sudo rm \"\(path)\""
+            BilingualText(french: "« \(path) » est un lien symbolique, refusé — corriger avec : sudo rm \"\(path)\"",
+                          english: "“\(path)” is a symbolic link, refused — fix with: sudo rm \"\(path)\"")
         case .wrongType(let expectedDirectory):
-            "« \(path) » devrait être un \(expectedDirectory ? "dossier" : "fichier")."
+            BilingualText(french: "« \(path) » devrait être un \(expectedDirectory ? "dossier" : "fichier").",
+                          english: "“\(path)” should be a \(expectedDirectory ? "folder" : "file").")
         case .wrongOwner(let uid):
-            "« \(path) » appartient à l'UID \(uid) au lieu de root — corriger avec : sudo chown root:wheel \"\(path)\""
+            BilingualText(french: "« \(path) » appartient à l'UID \(uid) au lieu de root — corriger avec : sudo chown root:wheel \"\(path)\"",
+                          english: "“\(path)” belongs to UID \(uid) instead of root — fix with: sudo chown root:wheel \"\(path)\"")
         case .tooPermissive(let mode, let expected):
-            "« \(path) » est en \(Self.octal(mode)) (attendu \(Self.octal(expected))) — corriger avec : sudo chmod \(Self.octal(expected)) \"\(path)\""
+            BilingualText(
+                french: "« \(path) » est en \(Self.octal(mode)) (attendu \(Self.octal(expected))) — corriger avec : "
+                    + "sudo chmod \(Self.octal(expected)) \"\(path)\"",
+                english: "“\(path)” has mode \(Self.octal(mode)) (expected \(Self.octal(expected))) — fix with: "
+                    + "sudo chmod \(Self.octal(expected)) \"\(path)\"")
         case .ioError(let detail):
-            "« \(path) » est inaccessible : \(detail)"
+            BilingualText(french: "« \(path) » est inaccessible : \(detail.french)",
+                          english: "“\(path)” cannot be accessed: \(detail.english)")
         }
     }
 
@@ -89,7 +95,7 @@ public enum SystemLayout {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: keysPath).sorted()
         } catch {
-            throw SystemLayoutProblem(path: keysPath, issue: .ioError(error.localizedDescription))
+            throw SystemLayoutProblem(path: keysPath, issue: .ioError(BilingualText(describing: error)))
         }
         for name in names {
             // Public halves may be world-readable; private keys never.
@@ -110,7 +116,7 @@ public enum SystemLayout {
         } catch let problem as SystemLayoutProblem {
             throw problem
         } catch {
-            throw SystemLayoutProblem(path: path, issue: .ioError(error.localizedDescription))
+            throw SystemLayoutProblem(path: path, issue: .ioError(BilingualText(describing: error)))
         }
     }
 
@@ -188,6 +194,6 @@ public enum SystemLayout {
     /// Wraps the current `errno`; call right after the failing syscall.
     private static func problem(_ path: String) -> SystemLayoutProblem {
         let code = errno
-        return SystemLayoutProblem(path: path, issue: .ioError(String(cString: strerror(code))))
+        return SystemLayoutProblem(path: path, issue: .ioError(BilingualText(String(cString: strerror(code)))))
     }
 }

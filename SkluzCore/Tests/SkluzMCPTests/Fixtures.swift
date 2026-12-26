@@ -8,7 +8,7 @@ enum Fixture {
     static func tunnel(_ name: String, id: UUID = UUID(), mode: TunnelMode = .system, type: TunnelType = .localForward,
                        bind: String? = nil, localPort: Int = 8000, to remote: (String?, Int?) = ("localhost", 8000),
                        enabled: Bool = true, phase: TunnelStatus.Phase = .up, upFor seconds: TimeInterval = 40,
-                       error: String? = nil, forwardError: String? = nil, forwardErrors: Int? = nil,
+                       error: BilingualText? = nil, forwardError: BilingualText? = nil, forwardErrors: Int? = nil,
                        listening: Bool? = nil, attempt: Int? = nil, reconnections: Int = 0,
                        autoStart: Bool = false) -> TunnelSnapshot {
         let config = TunnelConfig(id: id, name: name, mode: mode, type: type, host: "serveur.exemple.fr", user: "utilisateur-secret",

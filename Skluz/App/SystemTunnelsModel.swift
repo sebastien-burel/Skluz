@@ -16,7 +16,7 @@ final class SystemTunnelsModel {
     private(set) var status: DaemonStatus?
     private(set) var tunnels: [TunnelConfig] = []
     private(set) var keys: [ManagedKey] = []
-    private(set) var lastError: String?
+    private(set) var lastError: BilingualText?
     /// Outcome of the automatic restart after an update, for Preferences.
     private(set) var updateMessage: String?
     let isAdmin = AdminCheck.isCurrentUserAdmin
@@ -50,9 +50,12 @@ final class SystemTunnelsModel {
 
     /// Why System actions are unavailable, if they are.
     var unavailableReason: String? {
-        if !isServiceEnabled { return "Activez le service système dans les Préférences." }
-        if !isReachable { return "Service système injoignable\(lastError.map { " : \($0)" } ?? ".")" }
-        if !isAdmin { return "Modification réservée aux administrateurs de ce Mac." }
+        if !isServiceEnabled { return String(localized: "Turn on the system service in Settings.") }
+        if !isReachable {
+            guard let lastError else { return String(localized: "System service unreachable.") }
+            return String(localized: "System service unreachable: \(lastError.localized)")
+        }
+        if !isAdmin { return String(localized: "Only the administrators of this Mac can make changes.") }
         return nil
     }
 
@@ -76,7 +79,7 @@ final class SystemTunnelsModel {
             lastError = nil
             await restartIfOutdated(newStatus)
         } catch {
-            reset(error: error.localizedDescription)
+            reset(error: BilingualText(describing: error))
         }
         onChange?()
     }
@@ -156,7 +159,7 @@ final class SystemTunnelsModel {
     /// Only from the installed app: a Debug build must not bounce it.
     private func restartIfOutdated(_ status: DaemonStatus) async {
         guard !isDaemonUpToDate else {
-            if hasRequestedRestart { updateMessage = "Service mis à jour (\(status.version), build \(status.build ?? "?"))." }
+            if hasRequestedRestart { updateMessage = String(localized: "Service updated (\(status.version), build \(status.build ?? "?")).") }
             return
         }
         guard DaemonManager.isInstalledInApplications, isAdmin, !hasRequestedRestart else { return }
@@ -164,10 +167,11 @@ final class SystemTunnelsModel {
         do {
             try await connection().restart()
             client = nil
-            updateMessage = "Service en cours de relance sur la nouvelle version…"
+            updateMessage = String(localized: "The service is restarting on the new version…")
         } catch {
-            updateMessage = "Relance automatique impossible (\(error.localizedDescription)) : "
-                + "désactivez puis réactivez le service."
+            updateMessage = String(localized: """
+                Could not restart it automatically (\(error.localizedDescription)): turn the service off, then on again.
+                """)
         }
     }
 
@@ -196,7 +200,7 @@ final class SystemTunnelsModel {
         await refresh()
     }
 
-    private func reset(error: String?) {
+    private func reset(error: BilingualText?) {
         // A failed connection is not reusable: reconnect on the next poll.
         client = nil
         isReachable = false

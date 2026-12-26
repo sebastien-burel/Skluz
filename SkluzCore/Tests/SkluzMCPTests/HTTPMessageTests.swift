@@ -10,8 +10,8 @@ struct HTTPMessageTests {
     }
 
     @Test func aRequestIsReadWhole() throws {
-        let request = try #require(try read("POST /mcp?x=1 HTTP/1.1\r\nHost: 127.0.0.1:8820\r\n"
-                                            + "X-Name:\t valeur \r\nContent-Length: 4\r\n\r\nabcdREST"))
+        let request = try #require(try read("POST /mcp?x=1 HTTP/1.1\r\nHost: 127.0.0.1:8820\r\nX-Name:\t valeur "
+            + "\r\nContent-Length: 4\r\n\r\nabcdREST"))
         #expect(request == HTTPRequest(method: "POST", path: "/mcp",
                                        headers: ["host": "127.0.0.1:8820", "x-name": "valeur", "content-length": "4"],
                                        body: Data("abcd".utf8)))
@@ -68,8 +68,8 @@ struct HTTPMessageTests {
     @Test func aResponseSaysItsSizeAndCloses() {
         let response = HTTPResponse(status: 401, headers: ["WWW-Authenticate": "Bearer"])
         #expect(String(decoding: response.encoded, as: UTF8.self)
-                == "HTTP/1.1 401 Unauthorized\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: 0\r\n"
-                + "WWW-Authenticate: Bearer\r\n\r\n")
+                == "HTTP/1.1 401 Unauthorized\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "
+                    + "0\r\nWWW-Authenticate: Bearer\r\n\r\n")
         #expect(HTTPResponse(status: 200, body: Data("été".utf8)).encoded.suffix(9) == Data("\r\n\r\nété".utf8))
     }
 }

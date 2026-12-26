@@ -1,16 +1,22 @@
 import Foundation
 import Darwin
 
-public enum CommandLineLinkError: Error, Equatable, LocalizedError {
+public enum CommandLineLinkError: Error, Equatable, BilingualError {
     case occupied(String)
     case targetMissing(String)
-    case failed(String)
+    case failed(BilingualText)
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         switch self {
-        case .occupied(let path): "« \(path) » existe déjà et n'est pas un lien vers Skluz : supprimez-le d'abord."
-        case .targetMissing(let path): "Commande introuvable dans l'app : \(path)"
-        case .failed(let detail): "Installation de la commande impossible : \(detail)"
+        case .occupied(let path):
+            BilingualText(french: "« \(path) » existe déjà et n'est pas un lien vers Skluz : supprimez-le d'abord.",
+                          english: "“\(path)” already exists and is not a link to Skluz: delete it first.")
+        case .targetMissing(let path):
+            BilingualText(french: "Commande introuvable dans l'app : \(path)",
+                          english: "Command not found in the app: \(path)")
+        case .failed(let detail):
+            BilingualText(french: "Installation de la commande impossible : \(detail.french)",
+                          english: "The command could not be installed: \(detail.english)")
         }
     }
 }
@@ -38,17 +44,17 @@ public enum CommandLineLink {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o755])
         } catch {
-            throw CommandLineLinkError.failed(error.localizedDescription)
+            throw CommandLineLinkError.failed(BilingualText(describing: error))
         }
 
         var info = stat()
         if lstat(linkPath, &info) == 0 {
             guard info.st_mode & S_IFMT == S_IFLNK else { throw CommandLineLinkError.occupied(linkPath) }
             if isInstalled(link: link, target: target) { return }
-            guard unlink(linkPath) == 0 else { throw CommandLineLinkError.failed(String(cString: strerror(errno))) }
+            guard unlink(linkPath) == 0 else { throw CommandLineLinkError.failed(BilingualText(String(cString: strerror(errno)))) }
         }
         guard symlink(targetPath, linkPath) == 0 else {
-            throw CommandLineLinkError.failed(String(cString: strerror(errno)))
+            throw CommandLineLinkError.failed(BilingualText(String(cString: strerror(errno))))
         }
     }
 }

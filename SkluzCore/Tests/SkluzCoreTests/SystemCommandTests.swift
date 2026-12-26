@@ -83,7 +83,7 @@ struct SystemCommandTests {
     // MARK: - Rejections required by PLAN_SKLUZD phase 1
 
     @Test func hostInjectingAnOptionIsRejected() {
-        #expect(throws: TunnelValidationError.invalidHost(field: "host SSH", value: "-oProxyCommand=touch /tmp/pwn")) {
+        #expect(throws: TunnelValidationError.invalidHost(field: .sshHost, value: "-oProxyCommand=touch /tmp/pwn")) {
             try SSHCommandBuilder.arguments(for: systemTunnel(host: "-oProxyCommand=touch /tmp/pwn"))
         }
     }
@@ -97,10 +97,10 @@ struct SystemCommandTests {
 
     @Test(arguments: [0, 70000, -1])
     func outOfRangePortsAreRejected(port: Int) {
-        #expect(throws: TunnelValidationError.invalidPort(field: "port SSH", value: port)) {
+        #expect(throws: TunnelValidationError.invalidPort(field: .sshPort, value: port)) {
             try SSHCommandBuilder.arguments(for: systemTunnel(port: port))
         }
-        #expect(throws: TunnelValidationError.invalidPort(field: "port local", value: port)) {
+        #expect(throws: TunnelValidationError.invalidPort(field: .localPort, value: port)) {
             try SSHCommandBuilder.arguments(for: systemTunnel(localPort: port))
         }
     }
@@ -168,7 +168,7 @@ struct SystemCommandTests {
     @Test func controlCharactersInNameAreRejected() {
         var tunnel = systemTunnel()
         tunnel.name = "vLLM\u{7}"
-        #expect(throws: TunnelValidationError.controlCharacters(field: "nom")) {
+        #expect(throws: TunnelValidationError.controlCharacters(field: .name)) {
             try SSHCommandBuilder.arguments(for: tunnel)
         }
     }

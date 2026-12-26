@@ -1,28 +1,33 @@
 import Foundation
 import Network
 import os
+import SkluzCore
 
 /// Why the server does not listen.
-public enum MCPServerError: Error, Equatable, LocalizedError {
+public enum MCPServerError: Error, Equatable, BilingualError {
     case portInUse(UInt16)
-    case cannotListen(UInt16, String)
+    case cannotListen(UInt16, BilingualText)
 
     init(_ error: Error, port: UInt16) {
         if case .posix(.EADDRINUSE)? = error as? NWError {
             self = .portInUse(port)
         } else {
-            self = .cannotListen(port, error.localizedDescription)
+            self = .cannotListen(port, BilingualText(describing: error))
         }
     }
 
-    public var errorDescription: String? {
+    public var text: BilingualText {
         switch self {
         case .portInUse(let port):
             // Whoever holds it may have been sent the token.
-            "Le port \(port) est déjà pris par un autre programme, qui a pu recevoir le jeton. Libérez-le, puis "
-                + "régénérez le jeton."
+            BilingualText(
+                french: "Le port \(port) est déjà pris par un autre programme, qui a pu recevoir le jeton. Libérez-le, puis "
+                    + "régénérez le jeton.",
+                english: "Port \(port) is already taken by another program, which may have received the token. Free it, then "
+                    + "regenerate the token.")
         case .cannotListen(let port, let reason):
-            "Écoute impossible sur le port \(port) : \(reason)"
+            BilingualText(french: "Écoute impossible sur le port \(port) : \(reason.french)",
+                          english: "Cannot listen on port \(port): \(reason.english)")
         }
     }
 }
@@ -86,11 +91,11 @@ public actor MCPServer {
         self.http = http
         do {
             try await http.start(port: port)
-            logger.notice("À l'écoute sur 127.0.0.1:\(port).")
+            logger.notice("Listening on 127.0.0.1:\(port).")
         } catch {
             self.http = nil
             let failure = MCPServerError(error, port: port)
-            logger.error("\(failure.localizedDescription, privacy: .public)")
+            logger.error("\(failure.text.english, privacy: .public)")
             throw failure
         }
     }
@@ -106,12 +111,12 @@ public actor MCPServer {
         guard let http else { return }
         self.http = nil
         await http.stop()
-        logger.notice("Arrêté.")
+        logger.notice("Stopped.")
     }
 
     private func portClosed(_ error: MCPServerError) {
         http = nil
-        logger.error("\(error.localizedDescription, privacy: .public)")
+        logger.error("\(error.text.english, privacy: .public)")
         continuation.yield(.failed(error))
     }
 
@@ -136,7 +141,7 @@ public actor MCPServer {
             try call.check(against: request.headers, supported: Self.protocolVersion)
             return json(200, ["jsonrpc": "2.0", "id": call.id, "result": try await result(of: call)])
         } catch let error as RPCError {
-            logger.error("Requête refusée : \(error.message, privacy: .public)")
+            logger.error("Request refused: \(error.message, privacy: .public)")
             var body: [String: Any] = ["jsonrpc": "2.0", "error": error.body]
             body["id"] = id
             return json(error.status, body)
@@ -146,7 +151,7 @@ public actor MCPServer {
     }
 
     private func refused(_ status: Int, headers: [String: String] = [:]) -> HTTPResponse {
-        logger.error("Requête refusée : \(status).")
+        logger.error("Request refused: \(status).")
         return HTTPResponse(status: status, headers: headers)
     }
 
@@ -181,7 +186,7 @@ public actor MCPServer {
             return ["resultType": "complete", "tools": commands.map(\.definition), "ttlMs": 0, "cacheScope": "private"]
         case "tools/call":
             guard let command = call.toolName.flatMap(MCPCommand.init) else {
-                throw RPCError.invalidParams("commande inconnue « \(call.toolName ?? "") »")
+                throw RPCError.invalidParams("unknown command “\(call.toolName ?? "")”")
             }
             return await run(command, MCPArguments(call.params["arguments"]))
         default:
@@ -197,13 +202,13 @@ public actor MCPServer {
             answer = try await self.answer(command, arguments)
         } catch {
             answer = Self.failure(error)
-            logger.error("\(command.rawValue, privacy: .public) : \(answer.result, privacy: .public).")
+            logger.error("\(command.rawValue, privacy: .public): \(answer.result, privacy: .public).")
         }
         return ["resultType": "complete", "content": [["type": "text", "text": answer.text]], "isError": answer.isError]
     }
 
     private static func failure(_ error: Error) -> CommandAnswer {
-        CommandAnswer(text: TunnelReport.bounded([error.localizedDescription]), isError: true, result: "échec")
+        CommandAnswer(text: TunnelReport.bounded([BilingualText(describing: error).english]), isError: true, result: "failure")
     }
 
     private func answer(_ command: MCPCommand, _ arguments: MCPArguments) async throws -> CommandAnswer {
@@ -211,7 +216,7 @@ public actor MCPServer {
         case .listTunnels:
             let overview = await tunnels.overview()
             let answer = CommandAnswer(text: TunnelReport.list(overview), result: "\(overview.tunnels.count) tunnel(s)")
-            logger.notice("\(command.rawValue, privacy: .public) : \(answer.result, privacy: .public).")
+            logger.notice("\(command.rawValue, privacy: .public): \(answer.result, privacy: .public).")
             return answer
         case .checkTunnel:
             let tunnel = try await find(arguments.tunnel)
@@ -223,7 +228,7 @@ public actor MCPServer {
             let tunnel = try await find(arguments.tunnel)
             let lines = try await tunnels.log(of: tunnel, last: count)
             return log(command, tunnel, CommandAnswer(text: TunnelReport.log(lines, of: tunnel),
-                                                      result: "\(lines.count) ligne(s)"))
+                                                      result: "\(lines.count) line(s)"))
         case .startTunnel:   return try await control(command, arguments) { try await $0.start($1) }
         case .stopTunnel:    return try await control(command, arguments) { try await $0.stop($1) }
         case .restartTunnel: return try await control(command, arguments) { try await $0.restart($1) }
@@ -249,7 +254,7 @@ public actor MCPServer {
 
     /// Never what is answered.
     private func log(_ command: MCPCommand, _ tunnel: TunnelSnapshot, _ answer: CommandAnswer) -> CommandAnswer {
-        logger.notice("\(command.rawValue, privacy: .public) « \(tunnel.status.name, privacy: .public) » : \(answer.result, privacy: .public).")
+        logger.notice("\(command.rawValue, privacy: .public) “\(tunnel.status.name, privacy: .public)”: \(answer.result, privacy: .public).")
         return answer
     }
 

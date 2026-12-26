@@ -13,7 +13,7 @@ struct TunnelPilot {
     }
 
     private static let oneDecimal = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-        .locale(Locale(identifier: "fr_FR"))
+        .locale(Locale(identifier: "en_US"))
 
     private enum Action {
         case start, restart
@@ -31,9 +31,9 @@ struct TunnelPilot {
         }
         // Enabling a System tunnel is what starts it.
         if !tunnel.status.enabled, tunnel.mode == .session {
-            return refusal("démarré", tunnel, TunnelDiagnosis(disabled: tunnel.mode, canControl: true))
+            return refusal("started", tunnel, TunnelDiagnosis(disabled: tunnel.mode, canControl: true))
         }
-        if let holder = await holderOfItsPort(tunnel) { return refusal("démarré", tunnel, holder) }
+        if let holder = await holderOfItsPort(tunnel) { return refusal("started", tunnel, holder) }
         try await tunnels.start(tunnel)
         return try await outcome(of: .start, on: tunnel, since: begun, within: patience.start)
     }
@@ -41,19 +41,19 @@ struct TunnelPilot {
     func restart(_ tunnel: TunnelSnapshot) async throws -> CommandAnswer {
         let begun = ContinuousClock.now
         guard tunnel.status.enabled else {
-            return refusal("relancé", tunnel, TunnelDiagnosis(disabled: tunnel.mode, canControl: true))
+            return refusal("restarted", tunnel, TunnelDiagnosis(disabled: tunnel.mode, canControl: true))
         }
         // Left to `start_tunnel`: whoever turns it off wants nothing started.
         guard tunnel.status.phase != .stopped else {
-            return refusal("relancé", tunnel, TunnelDiagnosis(verdict: .stopped, facts: "Il est arrêté.",
-                                                              remedy: "le démarrer avec start_tunnel."))
+            return refusal("restarted", tunnel, TunnelDiagnosis(verdict: .stopped, facts: "It is stopped.",
+                                                              remedy: "start it with start_tunnel."))
         }
-        if let holder = await holderOfItsPort(tunnel) { return refusal("relancé", tunnel, holder) }
+        if let holder = await holderOfItsPort(tunnel) { return refusal("restarted", tunnel, holder) }
         try await tunnels.restart(tunnel)
         return try await outcome(of: .restart, on: tunnel, since: begun, within: patience.restart)
     }
 
-    /// Says whether it will last: a model that reads « arrêté » may promise it.
+    /// Says whether it will last: a model that reads “stopped” may promise it.
     func stop(_ tunnel: TunnelSnapshot) async throws -> CommandAnswer {
         let name = tunnel.status.name
         let wasStopped = tunnel.status.phase == .stopped && (tunnel.mode == .session || !tunnel.status.enabled)
@@ -64,27 +64,28 @@ struct TunnelPilot {
                 throw TunnelLookup.absence(of: name, from: overview)
             }
             guard !after.isRunning, after.status.phase != .reconnecting else {
-                return CommandAnswer(text: TunnelReport.bounded(["\(name) n'est pas arrêté : quelqu'un l'a démarré de "
-                                                                 + "nouveau entre-temps."]),
-                                     isError: true, result: "redémarré entre-temps")
+                return CommandAnswer(text: TunnelReport.bounded(["\(name) is not stopped: someone started it "
+                                                                 + "again in the meantime."]),
+                                     isError: true, result: "started again meanwhile")
             }
         }
         let duration = if tunnel.mode == .system {
-            "Arrêt durable : il est désactivé et le restera après un redémarrage du Mac."
+            "Lasting stop: it is disabled and will stay so after the Mac restarts."
         } else if tunnel.startsWithApp {
-            "Arrêt provisoire : Skluz le démarrera de lui-même à son prochain lancement."
+            "Temporary stop: Skluz will start it by itself the next time it opens."
         } else {
-            "Arrêt durable : Skluz ne le démarrera pas de lui-même."
+            "Lasting stop: Skluz will not start it by itself."
         }
-        return CommandAnswer(text: TunnelReport.bounded(["\(name) \(wasStopped ? "était déjà arrêté" : "arrêté"). \(duration)"]),
-                             result: wasStopped ? "déjà arrêté" : "arrêté")
+        let done = wasStopped ? "was already stopped" : "stopped"
+        return CommandAnswer(text: TunnelReport.bounded(["\(name) \(done). \(duration)"]),
+                             result: wasStopped ? "already stopped" : "stopped")
     }
 
     // MARK: - Before
 
     private func refusal(_ action: String, _ tunnel: TunnelSnapshot, _ reason: TunnelDiagnosis) -> CommandAnswer {
-        CommandAnswer(text: TunnelReport.report("\(tunnel.status.name) n'a pas été \(action).", reason),
-                      isError: true, result: "pas \(action), \(reason.verdict.rawValue)")
+        CommandAnswer(text: TunnelReport.report("\(tunnel.status.name) was not \(action).", reason),
+                      isError: true, result: "not \(action), \(reason.verdict.rawValue)")
     }
 
     /// Another program on its local port: ssh could not take it, and the probe
@@ -98,13 +99,15 @@ struct TunnelPilot {
         if let now = all.first(where: { $0.status.id == tunnel.status.id }), now.holdsItsPort != false { return nil }
         let other = all.first { $0.status.localPort == port && $0.localAddress == address && $0.holdsItsPort == true }
         guard let other else {
-            return TunnelDiagnosis(verdict: .blocked, facts: "Le port \(port) de ce Mac est déjà pris par un autre programme.",
-                                   remedy: "\(TunnelDiagnosis.freeing(port)), puis recommencer.")
+            return TunnelDiagnosis(verdict: .blocked,
+                                   facts: "Port \(port) of this Mac is already taken by another program.",
+                                   remedy: "\(TunnelDiagnosis.freeing(port)), then try again.")
         }
         return TunnelDiagnosis(verdict: .blocked,
-                               facts: "Le port \(port) de ce Mac est déjà pris par un autre tunnel, « \(other.status.name) ».",
-                               remedy: "arrêter cet autre tunnel avec stop_tunnel ou changer le port local de l'un des deux dans "
-                                   + "Skluz, puis recommencer.")
+                               facts: "Port \(port) of this Mac is already taken by another tunnel, "
+                                   + "“\(other.status.name)”.",
+                               remedy: "stop that other tunnel with stop_tunnel or change the local port of one of "
+                                   + "the two in Skluz, then try again.")
     }
 
     // MARK: - After
@@ -136,16 +139,17 @@ struct TunnelPilot {
         var diagnosis = diagnosis
         let verdict = diagnosis.verdict, works = verdict == .works
         if verdict == .stopped {
-            diagnosis.facts = "ssh s'est terminé de lui-même, ou quelqu'un a arrêté le tunnel entre-temps."
-            diagnosis.remedy = "lire tunnel_logs avant de recommencer."
+            diagnosis.facts = "ssh ended by itself, or someone stopped the tunnel in the meantime."
+            diagnosis.remedy = "read tunnel_logs before trying again."
         }
         let seconds = max(elapsed / .seconds(1), 0.1).formatted(Self.oneDecimal)
         let action = switch action {
-        case .start:   works ? "démarré en \(seconds) s" : "lancé"
-        case .restart: works ? "relancé en \(seconds) s" : "relancé"
-        case .none:    "était déjà démarré"
+        case .start:   works ? "started in \(seconds) s" : "launched"
+        case .restart: works ? "restarted in \(seconds) s" : "restarted"
+        case .none:    "was already started"
         }
-        let result = "Résultat" + (diagnosis.isPending ? " après \(elapsed.components.seconds) s" : "") + " : \(verdict.rawValue)."
+        let wait = diagnosis.isPending ? " after \(elapsed.components.seconds) s" : ""
+        let result = "Result\(wait): \(verdict.rawValue)."
         // Nothing more can be told of a remote forward from this Mac.
         return CommandAnswer(text: TunnelReport.report("\(name) \(action).\(works ? "" : " " + result)", diagnosis),
                              isError: !works && verdict != .unverifiable, result: verdict.rawValue)

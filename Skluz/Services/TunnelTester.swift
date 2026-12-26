@@ -81,7 +81,7 @@ actor TunnelTester {
         if let line = box.last(), !line.isEmpty {
             return .failure(line)
         }
-        return .failure("ssh a quitté (code \(code)).")
+        return .failure(String(localized: "ssh exited (code \(code))."))
     }
 
     private func terminate(_ process: Process, errPipe: Pipe, outPipe: Pipe) {

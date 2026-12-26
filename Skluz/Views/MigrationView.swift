@@ -12,9 +12,11 @@ struct MigrationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Passer des tunnels en mode Système").font(.headline)
-                Text("Un tunnel Système est ouvert par le service dès le démarrage du Mac, sans session. "
-                     + "Il lui faut une clé dédiée et une clé d'hôte approuvée : l'éditeur vous guide.")
+                Text("Move Tunnels to System Mode").font(.headline)
+                Text("""
+                    A System tunnel is opened by the service as soon as the Mac starts, before anyone logs in. It needs a \
+                    dedicated key and an approved host key: the editor guides you.
+                    """)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let reason = system.unavailableReason {
@@ -27,7 +29,7 @@ struct MigrationView: View {
 
             Divider()
             if eligible.isEmpty {
-                Text("Aucun tunnel Session ne peut passer en Système : seuls les tunnels locaux (-L) sont pris en charge.")
+                Text("No Session tunnel can move to System mode: only local tunnels (-L) are supported.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(16)
@@ -36,12 +38,12 @@ struct MigrationView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tunnel.name)
-                            Text("-L \(tunnel.localPort):\(tunnel.remoteHost ?? "?"):\(tunnel.remotePort ?? 0)  •  \(tunnel.host)")
+                            Text(verbatim: "-L \(tunnel.localPort):\(tunnel.remoteHost ?? "?"):\(tunnel.remotePort ?? 0)  •  \(tunnel.host)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Passer en Système…") { onConvert(tunnel) }
+                        Button("Move to System…") { onConvert(tunnel) }
                             .controlSize(.small)
                             .disabled(!system.canManage)
                     }
@@ -51,7 +53,7 @@ struct MigrationView: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Fermer") { dismiss() }
+                Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(12)

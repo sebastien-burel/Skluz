@@ -34,7 +34,7 @@ struct MenuBarPopoverView: View {
             header
             Divider()
             if let problem = system.status?.configProblem {
-                configProblemBanner(problem)
+                configProblemBanner(problem.localized)
                 Divider()
             }
             if let failure = mcp.failure {
@@ -112,7 +112,7 @@ struct MenuBarPopoverView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Skluz").font(.headline)
+            Text(verbatim: "Skluz").font(.headline)
             Spacer()
             Button {
                 activeSheet = .preferences
@@ -120,14 +120,14 @@ struct MenuBarPopoverView: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.borderless)
-            .help("Préférences")
+            .help("Settings")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
 
     private func configProblemBanner(_ problem: String) -> some View {
-        Label("Service système : configuration refusée, aucun tunnel Système lancé. \(problem)",
+        Label("System service: configuration refused, no System tunnel started. \(problem)",
               systemImage: "exclamationmark.octagon.fill")
             .font(.caption)
             .foregroundStyle(.red)
@@ -138,7 +138,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func assistantsBanner(_ failure: String) -> some View {
-        Label("Assistants (MCP) : \(failure)", systemImage: "exclamationmark.triangle.fill")
+        Label("Assistants (MCP): \(failure)", systemImage: "exclamationmark.triangle.fill")
             .font(.caption)
             .foregroundStyle(.orange)
             .textSelection(.enabled)
@@ -159,8 +159,8 @@ struct MenuBarPopoverView: View {
 
     private var emptyState: some View {
         VStack(spacing: 6) {
-            Text("Aucun tunnel").font(.headline)
-            Text("Cliquez sur « Nouveau tunnel » pour commencer.")
+            Text("No Tunnels").font(.headline)
+            Text("Click “New Tunnel” to get started.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -175,7 +175,7 @@ struct MenuBarPopoverView: View {
         ScrollView {
             VStack(spacing: 0) {
                 if !system.tunnels.isEmpty {
-                    sectionHeader("Système — sans ouverture de session")
+                    sectionHeader("System — no login needed")
                     ForEach(Array(system.tunnels.enumerated()), id: \.element.id) { index, tunnel in
                         SystemTunnelRowView(
                             tunnel: tunnel,
@@ -212,7 +212,7 @@ struct MenuBarPopoverView: View {
         .frame(maxHeight: 400)
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -224,12 +224,12 @@ struct MenuBarPopoverView: View {
 
     private var footer: some View {
         VStack(spacing: 0) {
-            popoverActionRow(label: "Nouveau tunnel", systemImage: "plus",
+            popoverActionRow(label: "New Tunnel", systemImage: "plus",
                              shortcut: KeyEquivalent("n")) {
                 activeSheet = .create
             }
             Divider().padding(.leading, 12)
-            popoverActionRow(label: "Quitter Skluz", systemImage: "power",
+            popoverActionRow(label: "Quit Skluz", systemImage: "power",
                              shortcut: KeyEquivalent("q")) {
                 NSApp.terminate(nil)
             }
@@ -246,7 +246,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func popoverActionRow(
-        label: String,
+        label: LocalizedStringKey,
         systemImage: String,
         shortcut: KeyEquivalent,
         action: @escaping () -> Void

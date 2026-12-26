@@ -22,10 +22,10 @@ while let argument = arguments.popFirst() {
         print("skluzd \(daemonVersion)")
         exit(0)
     case "--base-dir":
-        guard let value = arguments.popFirst() else { fail("--base-dir attend un dossier.") }
+        guard let value = arguments.popFirst() else { fail("--base-dir expects a folder.") }
         devBaseDirectory = value
     default:
-        fail("argument inconnu : \(argument)")
+        fail("unknown argument: \(argument)")
     }
 }
 
@@ -37,15 +37,15 @@ case (true, nil):
     ownership = .root
 case (true, .some):
     // A root daemon must never be pointed at user-controlled files.
-    fail("--base-dir est réservé au développement et refusé en root.")
+    fail("--base-dir is for development only and refused as root.")
 case (false, nil):
-    fail("doit tourner en root (sudo), ou avec --base-dir pour le développement.")
+    fail("must run as root (sudo), or with --base-dir for development.")
 case (false, .some(let dir)):
     paths = SystemPaths(baseDirectory: URL(filePath: dir, directoryHint: .isDirectory))
     ownership = .current
 }
 
-Log.config.info("skluzd \(daemonVersion) démarre (pid \(getpid()), config : \(paths.baseDirectory.path(percentEncoded: false))).")
+Log.config.info("skluzd \(daemonVersion) starting (pid \(getpid()), config: \(paths.baseDirectory.path(percentEncoded: false))).")
 
 let daemon = Daemon(paths: paths, ownership: ownership)
 
@@ -61,7 +61,7 @@ func onSignal(_ signal: Int32, _ handler: @escaping @Sendable () -> Void) -> Dis
 let terminate: @Sendable () -> Void = { [daemon] in
     Task {
         await daemon.shutdown()
-        Log.supervisor.info("skluzd arrêté.")
+        Log.supervisor.info("skluzd stopped.")
         exit(0)
     }
 }
@@ -90,7 +90,7 @@ func watchOwnExecutable() -> DispatchSourceFileSystemObject? {
                                                            queue: .main)
     source.setEventHandler {
         source.cancel()
-        Log.supervisor.info("Binaire remplacé (mise à jour) : relance dans 5 s, les tunnels restent ouverts.")
+        Log.supervisor.info("Binary replaced (update): restarting in 5 s, the tunnels stay open.")
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(0) }
     }
     source.setCancelHandler { close(fd) }

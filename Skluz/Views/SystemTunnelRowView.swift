@@ -26,18 +26,19 @@ struct SystemTunnelRowView: View {
                     Text(warning)
                         .font(.caption)
                         .foregroundStyle(status?.phase == .hostKeyChanged ? .red : .orange)
-                        .lineLimit(2)
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
-            Button(tunnel.enabled ? "Désactiver" : "Activer", action: onToggleEnabled)
+            Button(tunnel.enabled ? "Disable" : "Enable", action: onToggleEnabled)
                 .controlSize(.small)
                 .disabled(!canManage)
             Button(action: onEdit) {
                 Image(systemName: "pencil")
             }
             .buttonStyle(.borderless)
-            .help("Éditer")
+            .help("Edit")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -56,15 +57,15 @@ struct SystemTunnelRowView: View {
     }
 
     private var stateLabel: String {
-        guard tunnel.enabled else { return "Désactivé" }
+        guard tunnel.enabled else { return String(localized: "Disabled") }
         switch status?.phase {
-        case .up:              return "En cours"
-        case .starting:        return "Démarrage…"
-        case .reconnecting:    return "Reconnexion (\(status?.reconnections ?? 0) depuis le démarrage)…"
-        case .failed:          return "Échec"
-        case .hostKeyUnknown:  return "Clé d'hôte à approuver"
-        case .hostKeyChanged:  return "Clé d'hôte modifiée"
-        case .stopped, nil:    return "Arrêté"
+        case .up:              return String(localized: "Running")
+        case .starting:        return String(localized: "Starting…")
+        case .reconnecting:    return String(localized: "Reconnecting (\(status?.reconnections ?? 0) since startup)…")
+        case .failed:          return String(localized: "Failed")
+        case .hostKeyUnknown:  return String(localized: "Host key to approve")
+        case .hostKeyChanged:  return String(localized: "Host key changed")
+        case .stopped, nil:    return String(localized: "Stopped")
         }
     }
 
@@ -73,13 +74,13 @@ struct SystemTunnelRowView: View {
         guard tunnel.enabled else { return nil }
         switch status?.phase {
         case .hostKeyUnknown:
-            return "Clé d'hôte à approuver : éditez le tunnel (étape 2)."
+            return String(localized: "Host key to approve: edit the tunnel (step 2).")
         case .hostKeyChanged:
-            return "La clé du serveur a changé : vérifiez-la avant toute chose (attaque possible)."
+            return String(localized: "The key of the server has changed: check it before anything else (possible attack).")
         case .reconnecting, .failed:
-            return status?.lastError
+            return status?.lastError?.localized
         case .up:
-            return status?.forwardError
+            return status?.forwardError?.localized
         default:
             return nil
         }

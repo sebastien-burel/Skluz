@@ -13,19 +13,27 @@ public enum ForwardFailure {
     }
 
     /// An actionable message for the user.
-    public static func message(for line: String, remoteHost: String, remotePort: Int) -> String {
+    public static func message(for line: String, remoteHost: String, remotePort: Int) -> BilingualText {
         let target = "\(remoteHost):\(remotePort)"
         if line.contains("administratively prohibited") {
-            return "Le serveur refuse la redirection vers \(target) : la ligne authorized_keys de la clé "
-                + "(permitopen) n'autorise pas cette destination."
+            return BilingualText(
+                french: "Le serveur refuse la redirection vers \(target) : la ligne authorized_keys de la clé "
+                    + "(permitopen) n'autorise pas cette destination.",
+                english: "The server refuses to forward to \(target): the authorized_keys line of the key "
+                    + "(permitopen) does not allow this destination.")
         }
         if line.contains("Connection refused") {
-            return "Aucun service n'écoute sur \(target) côté serveur : les connexions au tunnel échouent."
+            return BilingualText(
+                french: "Aucun service n'écoute sur \(target) côté serveur : les connexions au tunnel échouent.",
+                english: "Nothing listens on \(target) on the server side: connections to the tunnel fail.")
         }
         // The machine behind the server is off, or its name is unknown there.
         if let failure = line.range(of: "connect failed: ") {
-            return "Le serveur n'arrive pas à joindre \(target) : \(line[failure.upperBound...])."
+            let reason = line[failure.upperBound...]
+            return BilingualText(french: "Le serveur n'arrive pas à joindre \(target) : \(reason).",
+                                 english: "The server cannot reach \(target): \(reason).")
         }
-        return "Le serveur refuse les connexions du tunnel : \(line)"
+        return BilingualText(french: "Le serveur refuse les connexions du tunnel : \(line)",
+                             english: "The server refuses the connections of the tunnel: \(line)")
     }
 }

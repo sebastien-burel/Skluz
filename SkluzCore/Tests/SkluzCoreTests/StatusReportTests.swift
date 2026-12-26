@@ -7,13 +7,13 @@ struct StatusReportTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func tunnel(_ name: String, _ phase: TunnelStatus.Phase, enabled: Bool = true,
-                        error: String? = nil, upFor seconds: TimeInterval = 0) -> TunnelStatus {
+                        error: BilingualText? = nil, upFor seconds: TimeInterval = 0) -> TunnelStatus {
         TunnelStatus(id: UUID(), name: name, localPort: 18000, enabled: enabled, phase: phase,
                      pid: phase == .up ? 42 : nil, since: phase == .up ? now.addingTimeInterval(-seconds) : nil,
                      lastError: error, reconnections: 2)
     }
 
-    private func status(_ tunnels: [TunnelStatus], problem: String? = nil) -> DaemonStatus {
+    private func status(_ tunnels: [TunnelStatus], problem: BilingualText? = nil) -> DaemonStatus {
         DaemonStatus(version: "1.0.1", configProblem: problem, tunnels: tunnels)
     }
 
@@ -34,15 +34,26 @@ struct StatusReportTests {
     }
 
     @Test func summaryNamesTheTunnelsDown() {
-        #expect(StatusReport.summary(status([tunnel("a", .up), tunnel("b", .reconnecting)]))
+        #expect(StatusReport.summary(status([tunnel("a", .up), tunnel("b", .reconnecting)]), in: .french)
                 == "KO : 1/2 tunnel(s) système en panne — b (reconnecting)")
-        #expect(StatusReport.summary(status([tunnel("a", .up)])) == "OK : 1 tunnel(s) système actif(s)")
+        #expect(StatusReport.summary(status([tunnel("a", .up)]), in: .french) == "OK : 1 tunnel(s) système actif(s)")
+    }
+
+    @Test func theReportFollowsTheLanguage() {
+        var refused = tunnel("vLLM", .up, upFor: 277_200)
+        refused.forwardError = BilingualText(french: "refusé", english: "refused")
+        #expect(StatusReport.summary(status([refused]), in: .english)
+                == "OK: 1 System tunnel(s) up — warning, forwarding refused by the server: vLLM")
+        #expect(StatusReport.summary(status([tunnel("b", .failed)]), in: .english) == "KO: 1/1 System tunnel(s) down — b (failed)")
+        let table = StatusReport.table(status([refused]), now: now, in: .english)
+        #expect(table.contains("NAME") && table.contains("LAST ERROR"))
+        #expect(table.contains("3 d 5 h") && table.hasSuffix("refused"))
     }
 
     // MARK: - status table
 
     @Test func tableHasThePlannedColumns() {
-        let text = StatusReport.table(status([tunnel("vllm", .up, upFor: 7_500)]), now: now)
+        let text = StatusReport.table(status([tunnel("vllm", .up, upFor: 7_500)]), now: now, in: .french)
         let lines = text.split(separator: "\n").map(String.init)
         #expect(lines[0] == "skluzd 1.0.1")
         #expect(lines[1].hasPrefix("NOM") && lines[1].contains("RECONNEXIONS") && lines[1].hasSuffix("DERNIÈRE ERREUR"))
@@ -51,19 +62,19 @@ struct StatusReportTests {
     }
 
     @Test func disabledTunnelsShowAsDisabled() {
-        let text = StatusReport.table(status([tunnel("off", .stopped, enabled: false)]), now: now)
+        let text = StatusReport.table(status([tunnel("off", .stopped, enabled: false)]), now: now, in: .french)
         #expect(text.contains("off  système  disabled"))
     }
 
     /// stderr text partly comes from the server: no terminal escapes.
     @Test func controlCharactersAreNeutralized() {
-        let text = StatusReport.table(status([tunnel("x", .reconnecting, error: "evil\u{1B}[2Jbanner\r\nnext")]), now: now)
+        let text = StatusReport.table(status([tunnel("x", .reconnecting, error: "evil\u{1B}[2Jbanner\r\nnext")]), now: now, in: .french)
         #expect(!text.contains("\u{1B}"))
         #expect(!text.contains("\r"))
     }
 
     @Test func longErrorsAreTruncatedInTheTable() {
-        let text = StatusReport.table(status([tunnel("x", .reconnecting, error: String(repeating: "e", count: 200))]), now: now)
+        let text = StatusReport.table(status([tunnel("x", .reconnecting, error: BilingualText(String(repeating: "e", count: 200)))]), now: now, in: .french)
         #expect(text.contains(String(repeating: "e", count: 59) + "…"))
     }
 
@@ -71,8 +82,8 @@ struct StatusReportTests {
         var refused = tunnel("vLLM", .up, upFor: 60)
         refused.forwardError = "Le serveur refuse la redirection vers localhost:8888"
         let report = status([refused])
-        #expect(StatusReport.table(report, now: now).contains("Le serveur refuse la redirection"))
-        #expect(StatusReport.summary(report).hasSuffix("redirection refusée par le serveur : vLLM"))
+        #expect(StatusReport.table(report, now: now, in: .french).contains("Le serveur refuse la redirection"))
+        #expect(StatusReport.summary(report, in: .french).hasSuffix("redirection refusée par le serveur : vLLM"))
         #expect(StatusReport.isHealthy(report))
     }
 
@@ -83,9 +94,9 @@ struct StatusReportTests {
     }
 
     @Test func uptimeFormats() {
-        #expect(StatusReport.uptime(from: now.addingTimeInterval(-40), to: now) == "40 s")
-        #expect(StatusReport.uptime(from: now.addingTimeInterval(-720), to: now) == "12 min")
-        #expect(StatusReport.uptime(from: now.addingTimeInterval(-277_200), to: now) == "3 j 5 h")
+        #expect(StatusReport.uptime(from: now.addingTimeInterval(-40), to: now, in: .french) == "40 s")
+        #expect(StatusReport.uptime(from: now.addingTimeInterval(-720), to: now, in: .french) == "12 min")
+        #expect(StatusReport.uptime(from: now.addingTimeInterval(-277_200), to: now, in: .french) == "3 j 5 h")
     }
 
     /// A daemon from before `enabled` must stay readable by a newer CLI.
@@ -145,7 +156,7 @@ struct TunnelStatusTests {
     @Test func olderDaemonsAreUnderstood() throws {
         var status = TunnelStatus(id: UUID(), name: "VLLM", localPort: 8000, phase: .up, pid: 1, since: nil, lastError: nil,
                                   reconnections: 2)
-        status.forwardError = "refusé"
+        status.forwardError = BilingualText(french: "refusé", english: "refused")
         let older = try DaemonAPI.encoder().encode(status)
         #expect(!String(decoding: older, as: UTF8.self).contains("listening"))
         #expect(try DaemonAPI.decoder().decode(TunnelStatus.self, from: older) == status)
@@ -174,13 +185,13 @@ struct ForwardFailureTests {
         #expect(ForwardFailure.isForwardFailure("channel 3: open failed: connect failed: Connection refused"))
         #expect(!ForwardFailure.isForwardFailure("Permission denied (publickey)."))
         #expect(ForwardFailure.message(for: "channel 2: open failed: administratively prohibited: open failed",
-                                       remoteHost: "localhost", remotePort: 8888).contains("permitopen"))
+                                       remoteHost: "localhost", remotePort: 8888).french.contains("permitopen"))
         #expect(ForwardFailure.message(for: "channel 3: open failed: connect failed: Connection refused",
-                                       remoteHost: "localhost", remotePort: 8888)
+                                       remoteHost: "localhost", remotePort: 8888).french
                 == "Aucun service n'écoute sur localhost:8888 côté serveur : les connexions au tunnel échouent.")
         // The machine behind the server is off, or unknown there: no service to start.
         #expect(ForwardFailure.message(for: "channel 3: open failed: connect failed: No route to host",
-                                       remoteHost: "db.interne", remotePort: 5432)
+                                       remoteHost: "db.interne", remotePort: 5432).french
                 == "Le serveur n'arrive pas à joindre db.interne:5432 : No route to host.")
     }
 }

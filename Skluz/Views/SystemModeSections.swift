@@ -18,29 +18,31 @@ struct SystemKeySection: View {
 
     var body: some View {
         Section {
-            Picker("Clé", selection: $draft.managedKey) {
-                Text("Aucune").tag(String?.none)
+            Picker("Key", selection: $draft.managedKey) {
+                Text("None").tag(String?.none)
                 ForEach(system.keys, id: \.name) { key in
                     Text(key.name).tag(Optional(key.name))
                 }
             }
             HStack {
-                TextField("Nouvelle clé", text: $newKeyName, prompt: Text(suggestedName))
-                Button("Générer") { generate() }
+                TextField("New key", text: $newKeyName, prompt: Text(suggestedName))
+                Button("Generate") { generate() }
                     .controlSize(.small)
                     .disabled(isGenerating || !system.canManage)
             }
             if let key = selectedKey {
-                LabeledContent("Empreinte", value: key.fingerprint)
+                LabeledContent("Fingerprint", value: key.fingerprint)
                     .font(.caption.monospaced())
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Ajoutez cette ligne à ~/.ssh/authorized_keys de « \(userLabel) » sur \(hostLabel) :")
+                    Text("Add this line to ~/.ssh/authorized_keys of “\(userLabel)” on \(hostLabel):")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if !sharingTunnels(of: key).isEmpty {
-                        Label("Cette clé sert aussi à \(sharingTunnels(of: key).map(\.name).joined(separator: ", ")) : "
-                              + "cette ligne unique ouvre tous leurs ports et doit REMPLACER la ligne existante "
-                              + "de la clé (sshd n'applique que la première ligne d'une même clé).",
+                        Label("""
+                            This key is also used by \(sharingTunnels(of: key).map(\.name).joined(separator: ", ")): \
+                            this single line opens all their ports and must REPLACE the existing line of the key \
+                            (sshd only applies the first line of a given key).
+                            """,
                               systemImage: "exclamationmark.triangle")
                             .font(.caption)
                             .foregroundStyle(.orange)
@@ -49,7 +51,7 @@ struct SystemKeySection: View {
                         .font(.caption2.monospaced())
                         .textSelection(.enabled)
                         .lineLimit(4)
-                    Button(copied ? "Copié" : "Copier la ligne") { copy(authorizedKeysLine(for: key)) }
+                    Button(copied ? "Copied" : "Copy Line") { copy(authorizedKeysLine(for: key)) }
                         .controlSize(.small)
                 }
             }
@@ -57,10 +59,12 @@ struct SystemKeySection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } header: {
-            Text("1. Clé dédiée")
+            Text("1. Dedicated key")
         } footer: {
-            Text("Sans passphrase, puisqu'elle sert avant toute ouverture de session : la ligne ci-dessus la restreint "
-                 + "à ce seul tunnel, sans shell ni commande.")
+            Text("""
+                No passphrase, since it is used before anyone logs in: the line above restricts it to this tunnel \
+                alone, with no shell and no command.
+                """)
         }
         .task { await system.refreshKeys() }
     }
@@ -71,8 +75,8 @@ struct SystemKeySection: View {
         return base.isEmpty ? "dgx" : String(base)
     }
 
-    private var userLabel: String { draft.sshUser.isEmpty ? "utilisateur" : draft.sshUser }
-    private var hostLabel: String { draft.sshHost.isEmpty ? "le serveur" : draft.sshHost }
+    private var userLabel: String { draft.sshUser.isEmpty ? String(localized: "user") : draft.sshUser }
+    private var hostLabel: String { draft.sshHost.isEmpty ? String(localized: "the server") : draft.sshHost }
 
     /// Other System tunnels using this key to log into the same account of
     /// the same server: they share its authorized_keys line.
@@ -128,7 +132,7 @@ struct HostKeySection: View {
 
     var body: some View {
         Section {
-            Button(isFetching ? "Récupération…" : "Récupérer les empreintes de \(host.isEmpty ? "l'hôte" : host)") {
+            Button(fetchLabel) {
                 fetch()
             }
             .disabled(host.isEmpty || isFetching || !system.canManage)
@@ -140,11 +144,11 @@ struct HostKeySection: View {
                     }
                     Spacer()
                     if trusted.contains(key.key) {
-                        Label("Approuvée", systemImage: "checkmark.seal.fill")
+                        Label("Approved", systemImage: "checkmark.seal.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     } else {
-                        Button("Approuver") { trust(key) }
+                        Button("Approve") { trust(key) }
                             .controlSize(.small)
                     }
                 }
@@ -153,13 +157,22 @@ struct HostKeySection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } header: {
-            Text("2. Clé d'hôte")
+            Text("2. Host key")
         } footer: {
-            Text("Comparez l'empreinte avec celle du serveur (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) "
-                 + "ou de votre ~/.ssh/known_hosts. Inutile si l'hôte est déjà approuvé.")
+            Text("""
+                Compare the fingerprint with the one on the server (ssh-keygen -lf \
+                /etc/ssh/ssh_host_ed25519_key.pub) or in your ~/.ssh/known_hosts. Not needed if the host is already \
+                approved.
+                """)
         }
         .onChange(of: host) { _, _ in reset() }
         .onChange(of: port) { _, _ in reset() }
+    }
+
+    private var fetchLabel: String {
+        if isFetching { return String(localized: "Fetching…") }
+        if host.isEmpty { return String(localized: "Fetch the Fingerprints of the Host") }
+        return String(localized: "Fetch the Fingerprints of \(host)")
     }
 
     private func reset() {

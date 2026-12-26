@@ -112,7 +112,7 @@ struct MCPControllerTests {
             #expect(mcp.settings?.access == access && mcp.newToken == nil && mcp.state == .listening(port: port))
             #expect(try MCPSettings.load(from: url)?.access == access)
             let answer = try #require(await ask(port, token, "restart_tunnel", tunnel: "Base")).text
-            #expect(answer.contains(access == .control ? "Aucun tunnel ne s'appelle « Base »." : "restart_tunnel n'est pas permis"))
+            #expect(answer.contains(access == .control ? "No tunnel is named “Base”." : "restart_tunnel is not allowed"))
         }
         await mcp.stop()
     }
@@ -193,9 +193,8 @@ struct MCPControllerTests {
         try settings.save(to: url)
         let mcp = try await controller()
         await mcp.start()
-        #expect(mcp.state == .failed("Le port \(other.port) est déjà pris par un autre programme, qui a pu recevoir le "
-                                     + "jeton. Libérez-le, puis régénérez le jeton."))
-        #expect(mcp.failure?.hasPrefix("Le port \(other.port) est déjà pris") == true)
+        #expect(mcp.state == .failed(MCPServerError.portInUse(other.port).text.localized))
+        #expect(mcp.failure == MCPServerError.portInUse(other.port).text.localized)
         mcp.retry()
         await mcp.change?.value
         guard case .failed = mcp.state else { Issue.record("\(mcp.state)"); return }
@@ -256,8 +255,8 @@ struct MCPControllerTests {
         ])
         await mcp.start()
         let text = try #require(await ask(port, token)).text
-        #expect(text.contains(#"\n- Base (Session) : arrêté. 127.0.0.1:5433 vers db.interne:5432, par db.exemple.fr."#))
-        #expect(text.contains(#"\n- Coupé (Session) : désactivé. Proxy SOCKS sur 127.0.0.1:1080, par relais.exemple.fr."#))
+        #expect(text.contains(#"\n- Base (Session): stopped. 127.0.0.1:5433 to db.interne:5432, through db.exemple.fr."#))
+        #expect(text.contains(#"\n- Coupé (Session): disabled. SOCKS proxy on 127.0.0.1:1080, through relais.exemple.fr."#))
         #expect(!text.contains("secret"))
         #expect(mcp.lastCall?.command == "list_tunnels")
         await mcp.stop()
@@ -279,17 +278,17 @@ struct MCPControllerTests {
         await mcp.start()
         // Half a second goes by before ssh is considered up.
         var text = ""
-        for _ in 0..<50 where !text.contains(" : actif depuis ") {
+        for _ in 0..<50 where !text.contains(": up for ") {
             try await Task.sleep(for: .milliseconds(100))
             text = try #require(await ask(port, token)).text
         }
         await runner.stopAll()
         await mcp.stop()
-        let route = "127.0.0.1:5433 vers localhost:5432, par"
-        #expect(text.contains("3 tunnels, 1 actif."))
-        #expect(text.contains(#/- ouvert \(Session\) : actif depuis \d+ s\. /#), "\(text)")
-        #expect(text.contains(#"- relance (Session) : en reconnexion. \#(route) relance. 1 reconnexion. Dernière erreur :\n  > Connection refused"#), "\(text)")
-        #expect(text.contains(#"- perdu (Session) : en échec. \#(route) perdu. Dernière erreur :\n  > Connection refused"#), "\(text)")
+        let route = "127.0.0.1:5433 to localhost:5432, through"
+        #expect(text.contains("3 tunnels, 1 up."))
+        #expect(text.contains(#/- ouvert \(Session\): up for \d+ s\. /#), "\(text)")
+        #expect(text.contains(#"- relance (Session): reconnecting. \#(route) relance. 1 reconnection. Last error:\n  > Connection refused"#), "\(text)")
+        #expect(text.contains(#"- perdu (Session): failed. \#(route) perdu. Last error:\n  > Connection refused"#), "\(text)")
     }
 
     /// It may not know the calls, and would hang up on them.
@@ -326,18 +325,19 @@ struct MCPControllerTests {
             try #require(await ask(port, token, command, tunnel: tunnel)).text
         }
 
-        #expect(try await answer("start_tunnel", "base").contains(#/Base démarré en \d,\d s\. Une connexion au port /#))
+        #expect(try await answer("start_tunnel", "base").contains(#/Base started in \d\.\d s\. A connection to port /#))
         let first = await pid()
-        #expect(try await answer("start_tunnel", "Base").contains("Base était déjà démarré. Une connexion au port"))
+        #expect(try await answer("start_tunnel", "Base").contains("Base was already started. A connection to port"))
         #expect(await pid() == first && first != nil)
-        #expect(try await answer("restart_tunnel", "Base").contains(#/Base relancé en \d,\d s\. Une connexion au port /#))
+        #expect(try await answer("restart_tunnel", "Base").contains(#/Base restarted in \d\.\d s\. A connection to port /#))
         #expect(await pid() != first)
-        #expect(try await answer("start_tunnel", "Refus").contains("déjà pris par un autre tunnel, « Base »."))
-        #expect(try await answer("stop_tunnel", "Base").contains("Base arrêté. Arrêt durable : Skluz ne le démarrera pas de lui-même."))
-        #expect(try await answer("restart_tunnel", "Base").contains("Base n'a pas été relancé. Il est arrêté."))
+        #expect(try await answer("start_tunnel", "Refus").contains("already taken by another tunnel, “Base”."))
+        #expect(try await answer("stop_tunnel", "Base").contains("Base stopped. Lasting stop: Skluz will not start "
+            + "it by itself."))
+        #expect(try await answer("restart_tunnel", "Base").contains("Base was not restarted. It is stopped."))
         #expect(await runner.states[tunnels[0].id] == .stopped)
-        #expect(try await answer("start_tunnel", "Refus").contains(#"n'essaie plus de le lancer. Dernière erreur :\n> Permission denied (publickey).\n"#))
-        #expect(try await answer("start_tunnel", "coupe").contains("Coupé n'a pas été démarré. Il est désactivé dans Skluz."))
+        #expect(try await answer("start_tunnel", "Refus").contains(#"no longer tries to start it. Last error:\n> Permission denied (publickey).\n"#))
+        #expect(try await answer("start_tunnel", "coupe").contains("Coupé was not started. It is disabled in Skluz."))
         #expect(await runner.states[tunnels[2].id] == nil)
         #expect(mcp.lastCall?.command == "start_tunnel")
         await runner.stopAll()
@@ -375,12 +375,12 @@ struct MCPControllerTests {
             return text
         }
         let log = try await answer("tunnel_logs", "ouvert", until: "Bienvenue")
-        #expect(log.contains(#"Dernière ligne de ssh, sans date :\n> Bienvenue [2J"#), "\(log)")
-        #expect(try await answer("check_tunnel", "ouvert", until: "fonctionne").contains("ouvert : fonctionne."))
-        #expect(try await answer("check_tunnel", "muet", until: "établi").contains("muet : pas encore établi."))
-        #expect(try await answer("check_tunnel", "OCCUPE", until: "panne").contains("un autre programme qui répond sur le port \(taken.port)"))
-        let changed = try await answer("check_tunnel", "change", until: "bloqué")
-        #expect(changed.contains("change : bloqué.") && changed.contains("ne rien approuver"), "\(changed)")
+        #expect(log.contains(#"Latest line from ssh, undated:\n> Bienvenue [2J"#), "\(log)")
+        #expect(try await answer("check_tunnel", "ouvert", until: "works").contains("ouvert: works."))
+        #expect(try await answer("check_tunnel", "muet", until: "established").contains("muet: not established yet."))
+        #expect(try await answer("check_tunnel", "OCCUPE", until: "broken").contains("another program answers on port \(taken.port)"))
+        let changed = try await answer("check_tunnel", "change", until: "blocked")
+        #expect(changed.contains("change: blocked.") && changed.contains("approve nothing"), "\(changed)")
         #expect(mcp.lastCall?.command == "check_tunnel")
         await runner.stopAll()
         await mcp.stop()

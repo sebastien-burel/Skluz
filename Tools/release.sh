@@ -248,10 +248,11 @@ for flavor in base purge; do
     --identifier "net.haruni.skluz.uninstall.$flavor" --version "$VERSION" \
     "$STAGE/uninstall-components/uninstall-$flavor.pkg" | sed 's/^/  /'
 done
+# Titles are keys of Tools/uninstaller/*.lproj/Localizable.strings.
 cat > "$STAGE/uninstall-distribution.xml" <<DIST
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
-    <title>$APP_NAME — Désinstallation</title>
+    <title>TITLE</title>
     <welcome file="welcome.html" mime-type="text/html"/>
     <conclusion file="conclusion.html" mime-type="text/html"/>
     <options customize="allow" require-scripts="true" hostArchitectures="arm64,x86_64"/>
@@ -259,12 +260,12 @@ cat > "$STAGE/uninstall-distribution.xml" <<DIST
         <line choice="uninstall"/>
         <line choice="purge"/>
     </choices-outline>
-    <choice id="uninstall" title="Désinstaller $APP_NAME" enabled="false" selected="true"
-            description="Arrête le service système, supprime l'app et la commande skluz. La configuration système est conservée.">
+    <choice id="uninstall" title="UNINSTALL_TITLE" enabled="false" selected="true"
+            description="UNINSTALL_DESCRIPTION">
         <pkg-ref id="net.haruni.skluz.uninstall.base"/>
     </choice>
-    <choice id="purge" title="Effacer aussi la configuration système" start_selected="false"
-            description="Supprime aussi les tunnels Système, les clés dédiées et known_hosts. Les clés sont perdues : retirez leurs lignes des authorized_keys des serveurs.">
+    <choice id="purge" title="PURGE_TITLE" start_selected="false"
+            description="PURGE_DESCRIPTION">
         <pkg-ref id="net.haruni.skluz.uninstall.purge"/>
     </choice>
     <pkg-ref id="net.haruni.skluz.uninstall.base" version="$VERSION">uninstall-base.pkg</pkg-ref>

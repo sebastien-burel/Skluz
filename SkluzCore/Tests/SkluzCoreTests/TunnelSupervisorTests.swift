@@ -124,7 +124,7 @@ struct TunnelSupervisorTests {
             Issue.record("Expected a final .failed state")
             return
         }
-        #expect(reason.hasPrefix("Reconnexion abandonnée après 5 tentatives."))
+        #expect(reason.french.hasPrefix("Reconnexion abandonnée après 5 tentatives."))
         h.observer.cancel()
     }
 
@@ -276,7 +276,7 @@ struct TunnelSupervisorTests {
         try await waitUntil(h.recorder) { h.recorder.delays.count == 1 }
 
         let reason = await h.supervisor.lastFailure(for: tunnel.id)
-        #expect(reason?.contains("code 0") == true)
+        #expect(reason?.english.contains("code 0") == true)
         await h.supervisor.stop(id: tunnel.id)
         h.observer.cancel()
     }
@@ -320,7 +320,7 @@ struct TunnelSupervisorTests {
                 told = await status(h, tunnel)
             }
             #expect(told.forwardErrors == 2)
-            #expect(told.forwardError
+            #expect(told.forwardError?.french
                     == "Aucun service n'écoute sur localhost:80 côté serveur : les connexions au tunnel échouent.")
             // Said to start for half a second, connected or not.
             let starting = await h.supervisor.status(of: tunnel, state: .starting, lastError: "Broken pipe", reconnections: 1)

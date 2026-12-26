@@ -4,7 +4,7 @@
 # app and the /usr/local/bin/skluz link. With --purge, also the system
 # configuration (System tunnels, dedicated keys, known_hosts).
 #
-# Run as root, by the "Désinstaller Skluz" package or by
+# Run as root, by the "Skluz — Uninstall" package or by
 # `sudo skluz uninstall [--purge]`. Users' Session tunnels, in each
 # ~/Library/Application Support/Skluz, are left untouched.
 

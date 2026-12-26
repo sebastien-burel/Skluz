@@ -31,12 +31,12 @@ struct LogViewerView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Logs — \(tunnel.name)").font(.headline)
-                Text("\(lines.count) ligne\(lines.count > 1 ? "s" : "") (stderr ssh)")
+                Text("\(lines.count) lines (ssh stderr)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Toggle("Suivre", isOn: $autoScroll)
+            Toggle("Follow", isOn: $autoScroll)
                 .toggleStyle(.switch)
                 .controlSize(.small)
         }
@@ -48,8 +48,8 @@ struct LogViewerView: View {
     private var logBody: some View {
         if lines.isEmpty {
             VStack(spacing: 6) {
-                Text("Aucun log").font(.headline)
-                Text("Les lignes stderr de ssh apparaîtront ici une fois le tunnel démarré.")
+                Text("No Logs").font(.headline)
+                Text("What ssh writes to stderr will appear here once the tunnel is started.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -82,7 +82,7 @@ struct LogViewerView: View {
 
     private var footer: some View {
         HStack {
-            Button("Effacer", role: .destructive) {
+            Button("Clear", role: .destructive) {
                 Task {
                     await viewModel.clearLogs(for: tunnel.id)
                     lines = []
@@ -90,7 +90,7 @@ struct LogViewerView: View {
             }
             .disabled(lines.isEmpty)
 
-            Button("Copier") {
+            Button("Copy") {
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(lines.joined(separator: "\n"), forType: .string)
@@ -98,7 +98,7 @@ struct LogViewerView: View {
             .disabled(lines.isEmpty)
 
             Spacer()
-            Button("Fermer") { dismiss() }
+            Button("Close") { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 16)

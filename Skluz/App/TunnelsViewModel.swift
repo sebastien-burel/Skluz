@@ -69,7 +69,7 @@ final class TunnelsViewModel {
             tunnels = await store.tunnels
             lastError = nil
         } catch {
-            lastError = "Chargement impossible : \(error)"
+            lastError = String(localized: "Could not load the tunnels: \(error.localizedDescription)")
         }
         await runner.adoptOrphans(among: tunnels)
         await runner.startAutoStartTunnels(among: tunnels)
@@ -82,7 +82,7 @@ final class TunnelsViewModel {
             tunnels = await store.tunnels
             lastError = nil
         } catch {
-            lastError = "Sauvegarde impossible : \(error)"
+            lastError = String(localized: "Could not save the tunnel: \(error.localizedDescription)")
         }
     }
 
@@ -94,7 +94,7 @@ final class TunnelsViewModel {
             states.removeValue(forKey: id)
             lastError = nil
         } catch {
-            lastError = "Suppression impossible : \(error)"
+            lastError = String(localized: "Could not delete the tunnel: \(error.localizedDescription)")
         }
     }
 
@@ -115,7 +115,7 @@ final class TunnelsViewModel {
     func status(of tunnel: TunnelConfig) async -> TunnelStatus {
         // Asked of the supervisor: `states` follows it a moment later.
         let state = await runner.states[tunnel.id]
-        var lastError: String?
+        var lastError: BilingualText?
         var reconnections = 0
         switch state {
         case .failed(let reason, _):

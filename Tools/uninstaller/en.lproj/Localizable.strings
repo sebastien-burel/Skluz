@@ -1,0 +1,5 @@
+"TITLE" = "Skluz — Uninstall";
+"UNINSTALL_TITLE" = "Uninstall Skluz";
+"UNINSTALL_DESCRIPTION" = "Stops the system service, deletes the app and the skluz command. The system configuration is kept.";
+"PURGE_TITLE" = "Also erase the system configuration";
+"PURGE_DESCRIPTION" = "Also deletes the System tunnels, the dedicated keys and known_hosts. The keys are lost: remove their lines from the authorized_keys of the servers.";

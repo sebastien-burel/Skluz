@@ -15,8 +15,8 @@ enum DaemonManager {
 
         var errorDescription: String? {
             switch self {
-            case .notInApplications: "Déplacez Skluz dans le dossier Applications, puis relancez-le."
-            case .staleBundle:       "Skluz a été mis à jour pendant qu'il tournait : relancez-le."
+            case .notInApplications: String(localized: "Move Skluz to the Applications folder, then open it again.")
+            case .staleBundle:       String(localized: "Skluz was updated while it was running: relaunch it.")
             }
         }
     }
@@ -115,11 +115,11 @@ enum DaemonManager {
 
     static func describe(_ status: SMAppService.Status) -> String {
         switch status {
-        case .notRegistered:    "Désactivé"
-        case .enabled:          "Actif"
-        case .requiresApproval: "En attente d'approbation"
-        case .notFound:         "Introuvable dans l'app"
-        @unknown default:       "Inconnu"
+        case .notRegistered:    String(localized: "Disabled")
+        case .enabled:          String(localized: "Active")
+        case .requiresApproval: String(localized: "Waiting for approval")
+        case .notFound:         String(localized: "Missing from the app")
+        @unknown default:       String(localized: "Unknown")
         }
     }
 }

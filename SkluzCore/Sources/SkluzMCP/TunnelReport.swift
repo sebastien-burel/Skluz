@@ -12,21 +12,21 @@ enum TunnelReport {
         let tunnels = overview.tunnels
         let up = tunnels.filter { $0.status.phase == .up }.count
         let count = switch tunnels.count {
-        case 0: "Aucun tunnel."
-        case 1: "1 tunnel, \(up) actif."
-        default: "\(tunnels.count) tunnels, \(up) actif\(up > 1 ? "s" : "")."
+        case 0: "No tunnel."
+        case 1: "1 tunnel, \(up) up."
+        default: "\(tunnels.count) tunnels, \(up) up."
         }
         return bounded(["\(count) \(describe(overview.service))"] + tunnels.flatMap { describe($0, now: now) })
     }
 
     static func check(_ tunnel: TunnelSnapshot, _ diagnosis: TunnelDiagnosis) -> String {
-        report("\(tunnel.status.name) : \(diagnosis.verdict.rawValue).", diagnosis)
+        report("\(tunnel.status.name): \(diagnosis.verdict.rawValue).", diagnosis)
     }
 
     /// `opening`, then what was found: the facts, what ssh said, the remedy.
     static func report(_ opening: String, _ diagnosis: TunnelDiagnosis) -> String {
         bounded([opening + (diagnosis.facts.isEmpty ? "" : " " + diagnosis.facts)]
-                + [diagnosis.quote.map(quote), diagnosis.remedy.map { "À faire : \($0)" }].compactMap(\.self))
+                + [diagnosis.quote.map(quote), diagnosis.remedy.map { "To do: \($0)" }].compactMap(\.self))
     }
 
     /// What ssh or a server wrote, on a line of its own: it must not pass for
@@ -47,65 +47,65 @@ enum TunnelReport {
             quoted.append(text)
         }
         let title = switch quoted.count {
-        case 0: "Journal vide : Skluz n'a reçu aucune ligne de ssh."
-        case 1: "Dernière ligne de ssh, sans date :"
-        default: "\(quoted.count) dernières lignes de ssh, sans date, la plus récente en dernier :"
+        case 0: "Empty log: Skluz has received no line from ssh."
+        case 1: "Latest line from ssh, undated:"
+        default: "\(quoted.count) latest lines from ssh, undated, the most recent last:"
         }
         let status = tunnel.status
-        return bounded(["\(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(title)"]
+        return bounded(["\(status.name) (\(modeName(tunnel.mode))): \(state(status, now: now)). \(title)"]
                        + quoted.reversed())
     }
 
     static func describe(_ service: TunnelOverview.Service) -> String {
         switch service {
         case .disabled:
-            "Service système non activé."
+            "System service not turned on."
         case .unreachable(let reason):
-            "Les tunnels Système manquent à cette liste.\(sentence(reason ?? "Service système injoignable"))"
+            "System tunnels are missing from this list.\(sentence(reason ?? "System service unreachable"))"
         case .running(let version, nil):
-            "Service système \(version) en marche."
+            "System service \(version) running."
         case .running(let version, let problem?):
-            "Service système \(version) en marche, mais sa configuration est refusée : aucun tunnel Système "
-                + "n'est lancé.\(sentence(problem))"
+            "System service \(version) running, but its configuration is refused: no System tunnel is "
+                + "started.\(sentence(problem))"
         }
     }
 
     private static func describe(_ tunnel: TunnelSnapshot, now: Date) -> [String] {
         let status = tunnel.status
-        var text = "- \(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(route(tunnel))."
+        var text = "- \(status.name) (\(modeName(tunnel.mode))): \(state(status, now: now)). \(route(tunnel))."
         if status.reconnections > 0 {
-            text += " \(status.reconnections) reconnexion\(status.reconnections > 1 ? "s" : "")."
+            text += " \(status.reconnections) reconnection\(status.reconnections > 1 ? "s" : "")."
         }
-        guard let error = status.forwardError ?? status.lastError else { return [text] }
-        return [text + " Dernière erreur :", "  " + quote(error)]
+        guard let error = (status.forwardError ?? status.lastError)?.english else { return [text] }
+        return [text + " Last error:", "  " + quote(error)]
     }
 
     static func modeName(_ mode: TunnelMode) -> String {
         switch mode {
         case .session: "Session"
-        case .system:  "Système"
+        case .system:  "System"
         }
     }
 
     private static func state(_ status: TunnelStatus, now: Date) -> String {
         switch status.phase {
-        case .up:             "actif" + (status.since.map { " depuis \(StatusReport.uptime(from: $0, to: now))" } ?? "")
-        case .starting:       "en cours de démarrage"
-        case .reconnecting:   "en reconnexion"
-        case .failed:         "en échec"
-        case .stopped:        status.enabled ? "arrêté" : "désactivé"
-        case .hostKeyUnknown: "bloqué, la clé d'hôte du serveur reste à approuver dans Skluz"
-        case .hostKeyChanged: "bloqué, la clé d'hôte du serveur a changé : attaque possible, ne rien approuver "
-                                + "avant de savoir pourquoi"
+        case .up:             "up" + (status.since.map { " for \(StatusReport.uptime(from: $0, to: now, in: .english))" } ?? "")
+        case .starting:       "starting"
+        case .reconnecting:   "reconnecting"
+        case .failed:         "failed"
+        case .stopped:        status.enabled ? "stopped" : "disabled"
+        case .hostKeyUnknown: "blocked, the host key of the server is still to be approved in Skluz"
+        case .hostKeyChanged: "blocked, the host key of the server has changed: possible attack, approve nothing "
+                                + "before knowing why"
         }
     }
 
     private static func route(_ tunnel: TunnelSnapshot) -> String {
         let listen = "\(bracketed(tunnel.listenAddress)):\(tunnel.status.localPort)"
         return switch tunnel.type {
-        case .localForward:  "\(listen) vers \(tunnel.destination), par \(tunnel.server)"
-        case .remoteForward: "Port \(tunnel.status.localPort) de \(tunnel.server) vers \(tunnel.destination) côté Mac"
-        case .dynamic:       "Proxy SOCKS sur \(listen), par \(tunnel.server)"
+        case .localForward:  "\(listen) to \(tunnel.destination), through \(tunnel.server)"
+        case .remoteForward: "Port \(tunnel.status.localPort) of \(tunnel.server) to \(tunnel.destination) on the Mac side"
+        case .dynamic:       "SOCKS proxy on \(listen), through \(tunnel.server)"
         }
     }
 
@@ -149,12 +149,12 @@ enum TunnelLookup {
         var errorDescription: String? {
             switch self {
             case .unknown(let name, let names, let missing):
-                "Aucun tunnel ne s'appelle « \(name.prefix(100)) ». "
-                    + (names.isEmpty ? "Skluz n'en a aucun." : "Tunnels existants : \(names.joined(separator: ", ")).")
+                "No tunnel is named “\(name.prefix(100))”. "
+                    + (names.isEmpty ? "Skluz has none." : "Existing tunnels: \(names.joined(separator: ", ")).")
                     + TunnelReport.sentence(missing)
             case .ambiguous(let name, let choices):
-                "Plusieurs tunnels s'appellent « \(name) ». Donner l'identifiant à la place du nom : "
-                    + "\(choices.joined(separator: " ; "))."
+                "Several tunnels are named “\(name)”. Give the identifier instead of the name: "
+                    + "\(choices.joined(separator: "; "))."
             }
         }
     }

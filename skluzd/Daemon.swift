@@ -4,14 +4,16 @@ import SkluzCore
 let daemonVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
 let daemonBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
 
-enum DaemonError: Error, LocalizedError {
-    case invalidRequest(String)
+enum DaemonError: BilingualError {
+    case invalidRequest(BilingualText)
     case notFound(UUID)
 
-    var errorDescription: String? {
+    var text: BilingualText {
         switch self {
         case .invalidRequest(let message): message
-        case .notFound(let id):            "Aucun tunnel système avec l'identifiant \(id.uuidString)."
+        case .notFound(let id):
+            BilingualText(french: "Aucun tunnel système avec l'identifiant \(id.uuidString).",
+                          english: "No System tunnel with the identifier \(id.uuidString).")
         }
     }
 }
@@ -27,7 +29,7 @@ actor Daemon {
     private var reconnections: [UUID: Int] = [:]
     private var hasAdoptedOrphans = false
     /// Why no tunnel runs, when the config was refused.
-    private var configProblem: String?
+    private var configProblem: BilingualText?
     private var isChanging = false
     private var turns: [CheckedContinuation<Void, Never>] = []
 
@@ -51,7 +53,7 @@ actor Daemon {
             }
         }
         await supervisor.watchNetwork(NetworkMonitor.events())
-        await reload(reason: "démarrage")
+        await reload(reason: "startup")
     }
 
     /// Initial load, `SIGHUP` and every XPC mutation: applies the config, or
@@ -63,9 +65,10 @@ actor Daemon {
         do {
             loaded = try SystemLayout.loadTunnels(paths, ownership: ownership)
         } catch {
-            configProblem = error.localizedDescription
+            let problem = BilingualText(describing: error)
+            configProblem = problem
             configured = []
-            Log.config.error("Configuration refusée (\(reason)), aucun tunnel lancé : \(error.localizedDescription)")
+            Log.config.error("Configuration refused (\(reason)), no tunnel started: \(problem.english)")
             await stopAll()
             return
         }
@@ -73,7 +76,7 @@ actor Daemon {
         configured = loaded
 
         for tunnel in loaded where tunnel.mode == .session {
-            Log.config.error("« \(tunnel.name) » est en mode Session dans la config système : ignoré.")
+            Log.config.error("“\(tunnel.name)” is in Session mode in the system config: ignored.")
         }
 
         if !hasAdoptedOrphans {
@@ -81,7 +84,7 @@ actor Daemon {
             let candidates = loaded.filter { $0.mode == .system && $0.enabled }
             for id in await supervisor.adoptOrphans(among: candidates) {
                 active[id] = candidates.first { $0.id == id }
-                Log.supervisor.info("« \(active[id]?.name ?? id.uuidString) » : ssh orphelin réadopté.")
+                Log.supervisor.info("“\(active[id]?.name ?? id.uuidString)”: orphan ssh adopted again.")
             }
         }
 
@@ -94,15 +97,15 @@ actor Daemon {
             active[tunnel.id] = tunnel
             await supervisor.start(tunnel)
         }
-        Log.config.info("Configuration chargée (\(reason)) : \(active.count) tunnel(s) système, "
-                        + "\(plan.toStart.count) démarré(s), \(plan.toStop.count) arrêté(s).")
+        Log.config.info("Configuration loaded (\(reason)): \(active.count) System tunnel(s), "
+                        + "\(plan.toStart.count) started, \(plan.toStop.count) stopped.")
     }
 
     /// `SIGTERM`: stops every ssh child before exiting. The last turn, never
     /// given back: a change that waited would launch ssh again.
     func shutdown() async {
         await takeTurn()
-        Log.supervisor.info("Arrêt demandé : fermeture de \(active.count) tunnel(s).")
+        Log.supervisor.info("Stop requested: closing \(active.count) tunnel(s).")
         await stopAll()
     }
 
@@ -135,11 +138,13 @@ actor Daemon {
 
     func upsert(_ tunnel: TunnelConfig) async throws {
         guard tunnel.mode == .system else {
-            throw DaemonError.invalidRequest("Le service système n'accepte que des tunnels en mode Système.")
+            throw DaemonError.invalidRequest(BilingualText(
+                french: "Le service système n'accepte que des tunnels en mode Système.",
+                english: "The system service only accepts tunnels in System mode."))
         }
         // Same validation as at launch, before anything is written.
         _ = try SSHCommandBuilder.arguments(for: tunnel, paths: paths)
-        try await mutate("ajout/modification de « \(tunnel.name) »") { tunnels in
+        try await mutate("“\(tunnel.name)” added or changed") { tunnels in
             if let index = tunnels.firstIndex(where: { $0.id == tunnel.id }) {
                 tunnels[index] = tunnel
             } else {
@@ -149,14 +154,14 @@ actor Daemon {
     }
 
     func delete(id: UUID) async throws {
-        try await mutate("suppression de \(id.uuidString)") { tunnels in
+        try await mutate("\(id.uuidString) deleted") { tunnels in
             guard tunnels.contains(where: { $0.id == id }) else { throw DaemonError.notFound(id) }
             tunnels.removeAll { $0.id == id }
         }
     }
 
     func setEnabled(id: UUID, _ enabled: Bool) async throws {
-        try await mutate("\(enabled ? "activation" : "désactivation") de \(id.uuidString)") { tunnels in
+        try await mutate("\(id.uuidString) \(enabled ? "enabled" : "disabled")") { tunnels in
             guard let index = tunnels.firstIndex(where: { $0.id == id }) else { throw DaemonError.notFound(id) }
             tunnels[index].enabled = enabled
         }
@@ -168,9 +173,11 @@ actor Daemon {
         defer { endTurn() }
         guard let tunnel = active[id] else {
             guard let tunnel = listTunnels().first(where: { $0.id == id }) else { throw DaemonError.notFound(id) }
-            throw DaemonError.invalidRequest("« \(tunnel.name) » est désactivé : il ne peut pas être relancé.")
+            throw DaemonError.invalidRequest(BilingualText(
+                french: "« \(tunnel.name) » est désactivé : il ne peut pas être relancé.",
+                english: "“\(tunnel.name)” is disabled: it cannot be restarted."))
         }
-        Log.supervisor.info("« \(tunnel.name) » : relance demandée par XPC.")
+        Log.supervisor.info("“\(tunnel.name)”: restart requested over XPC.")
         await supervisor.restart(tunnel)
     }
 
@@ -178,7 +185,7 @@ actor Daemon {
     func purge() async throws {
         await takeTurn()
         defer { endTurn() }
-        Log.config.info("Désinstallation demandée : arrêt des tunnels et suppression de la configuration.")
+        Log.config.info("Uninstall requested: stopping the tunnels and deleting the configuration.")
         await stopAll()
         configured = []
         hasAdoptedOrphans = true
@@ -197,7 +204,7 @@ actor Daemon {
         let states = await supervisor.states
         for tunnel in active.values where tunnel.host == host && (tunnel.port ?? 22) == port {
             if case .running = states[tunnel.id] { continue }
-            Log.supervisor.info("« \(tunnel.name) » : clé d'hôte approuvée, nouvelle tentative.")
+            Log.supervisor.info("“\(tunnel.name)”: host key approved, trying again.")
             await supervisor.start(tunnel)
         }
     }
@@ -208,7 +215,7 @@ actor Daemon {
         var tunnels = try SystemLayout.loadTunnels(paths, ownership: ownership)
         try change(&tunnels)
         try SystemLayout.saveTunnels(tunnels, paths, ownership: ownership)
-        Log.config.info("Configuration modifiée par XPC : \(what).")
+        Log.config.info("Configuration changed over XPC: \(what).")
         await reload(reason: "XPC")
     }
 
@@ -239,17 +246,17 @@ actor Daemon {
         let name = active[change.id]?.name ?? change.id.uuidString
         switch change.state {
         case .stopped:
-            Log.supervisor.info("« \(name) » arrêté.")
+            Log.supervisor.info("“\(name)” stopped.")
         case .starting:
-            Log.supervisor.info("« \(name) » démarre.")
+            Log.supervisor.info("“\(name)” starting.")
         case .running(let pid, _):
-            Log.supervisor.info("« \(name) » actif (pid \(pid)).")
+            Log.supervisor.info("“\(name)” up (pid \(pid)).")
         case .reconnecting(let attempt):
             reconnections[change.id, default: 0] += 1
-            let reason = await supervisor.lastFailure(for: change.id) ?? "raison inconnue"
-            Log.supervisor.error("« \(name) » : reconnexion, tentative \(attempt) — \(reason)")
+            let reason = await supervisor.lastFailure(for: change.id)?.english ?? "unknown reason"
+            Log.supervisor.error("“\(name)”: reconnecting, attempt \(attempt) — \(reason)")
         case .failed(let reason, _):
-            Log.supervisor.error("« \(name) » en échec : \(reason)")
+            Log.supervisor.error("“\(name)” failed: \(reason.english)")
         }
     }
 }
