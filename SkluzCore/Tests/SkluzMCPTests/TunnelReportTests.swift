@@ -101,6 +101,15 @@ struct TunnelReportTests {
         #expect(list(many).joined(separator: "\n").count == 20_000)
     }
 
+    /// Accents piled up on one letter are a single `Character`.
+    @Test func piledUpAccentsAreCounted() {
+        let piled = "a" + String(repeating: "\u{0301}", count: 5_000)
+        #expect(list([Fixture.tunnel("a", phase: .failed, error: piled)]).allSatisfy { $0.unicodeScalars.count <= 500 })
+        let lines = log(Array(repeating: piled, count: 200))
+        #expect(lines.dropFirst().allSatisfy { $0.hasPrefix("> ") && $0.unicodeScalars.count == 500 })
+        #expect(lines.joined(separator: "\n").unicodeScalars.count <= 20_000)
+    }
+
     // MARK: - The log
 
     private func log(_ lines: [String], of tunnel: TunnelSnapshot = Fixture.tunnel("VLLM")) -> [String] {

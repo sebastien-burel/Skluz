@@ -643,6 +643,10 @@ public actor TunnelSupervisor {
 
 /// stderr of one ssh run, written by the pipe reader and read at exit.
 final class StderrCapture: @unchecked Sendable {
+    /// In Unicode scalars, for each line kept. A server fills its banner as it
+    /// likes, and a thousand lines are kept per tunnel.
+    static let maxLine = 1000
+
     private let lock = NSLock()
     private var _lastLine: String?
     private var _lastForwardFailure: (line: String, at: Date)?
@@ -665,10 +669,10 @@ final class StderrCapture: @unchecked Sendable {
         }
     }
 
-    /// Records a chunk and returns its non-empty lines.
+    /// Records a chunk and returns its non-empty lines, cut to `maxLine`.
     func absorb(_ data: Data) -> [String] {
         guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return [] }
-        let lines = text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
+        let lines = text.split(whereSeparator: \.isNewline).filter { !$0.isEmpty }.map(Self.cut)
         let forwardFailures = lines.filter(ForwardFailure.isForwardFailure)
         lock.withLock {
             if let last = lines.last { _lastLine = last }
@@ -676,5 +680,12 @@ final class StderrCapture: @unchecked Sendable {
             _forwardFailures += forwardFailures.count
         }
         return lines
+    }
+
+    private static func cut(_ line: Substring) -> String {
+        let scalars = line.unicodeScalars
+        guard let end = scalars.index(scalars.startIndex, offsetBy: maxLine, limitedBy: scalars.endIndex),
+              end < scalars.endIndex else { return String(line) }
+        return String(scalars[..<scalars.index(before: end)]) + "…"
     }
 }

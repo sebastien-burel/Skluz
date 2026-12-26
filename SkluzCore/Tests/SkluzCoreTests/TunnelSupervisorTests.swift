@@ -622,3 +622,20 @@ private extension TunnelConfig {
         return copy
     }
 }
+
+struct StderrCaptureTests {
+
+    /// Whatever a server writes, what is kept of each line is bounded.
+    @Test(arguments: ["x", "\u{0301}"]) func aLongLineIsCut(_ filling: String) {
+        let capture = StderrCapture()
+        let lines = capture.absorb(Data(("a" + String(repeating: filling, count: 50_000) + "\nfin\n").utf8))
+        #expect(lines.count == 2 && lines.last == "fin" && capture.lastLine == "fin")
+        #expect(lines[0].unicodeScalars.count == StderrCapture.maxLine)
+        #expect(lines[0].unicodeScalars.last == "…")
+    }
+
+    @Test func aLineThatFitsIsKeptWhole() {
+        let line = String(repeating: "é", count: StderrCapture.maxLine)
+        #expect(StderrCapture().absorb(Data("\n\(line)\r\n\n".utf8)) == [line])
+    }
+}

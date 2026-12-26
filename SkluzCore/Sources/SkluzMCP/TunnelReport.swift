@@ -42,7 +42,7 @@ enum TunnelReport {
         for line in lines.reversed() {
             // Cleaned before it is measured: that can lengthen it.
             let text = cut(quote(StatusReport.sanitize(line)), to: maxLine)
-            room -= text.count + 1
+            room -= text.unicodeScalars.count + 1
             guard room >= 0 else { break }
             quoted.append(text)
         }
@@ -125,8 +125,11 @@ enum TunnelReport {
         return cut(text, to: maxText)
     }
 
+    /// Counted in Unicode scalars: a single `Character` holds as many accents
+    /// as a server cares to pile up.
     private static func cut(_ text: String, to length: Int) -> String {
-        text.count <= length ? text : text.prefix(length - 1) + "…"
+        let scalars = text.unicodeScalars
+        return scalars.count <= length ? text : String(scalars.prefix(length - 1)) + "…"
     }
 }
 
