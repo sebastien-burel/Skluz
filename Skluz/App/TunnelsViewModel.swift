@@ -113,7 +113,8 @@ final class TunnelsViewModel {
     /// In the daemon's terms: like it, only a tunnel that is not up has a last
     /// error.
     func status(of tunnel: TunnelConfig) async -> TunnelStatus {
-        let state = states[tunnel.id]
+        // Asked of the supervisor: `states` follows it a moment later.
+        let state = await runner.states[tunnel.id]
         var lastError: String?
         var reconnections = 0
         switch state {
@@ -128,12 +129,18 @@ final class TunnelsViewModel {
         return await runner.status(of: tunnel, state: state, lastError: lastError, reconnections: reconnections)
     }
 
-    func startTunnel(_ tunnel: TunnelConfig) {
-        Task { [runner] in await runner.start(tunnel) }
+    func startTunnel(id: UUID) async {
+        guard let tunnel = tunnels.first(where: { $0.id == id }) else { return }
+        await runner.start(tunnel)
     }
 
-    func stopTunnel(id: UUID) {
-        Task { [runner] in await runner.stop(id: id) }
+    func stopTunnel(id: UUID) async {
+        await runner.stop(id: id)
+    }
+
+    func restartTunnel(id: UUID) async {
+        guard let tunnel = tunnels.first(where: { $0.id == id }) else { return }
+        await runner.restart(tunnel)
     }
 
     /// Moves a Session tunnel to the daemon: stopped first so its local port

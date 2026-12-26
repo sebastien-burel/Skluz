@@ -322,6 +322,10 @@ struct TunnelSupervisorTests {
             #expect(told.forwardErrors == 2)
             #expect(told.forwardError
                     == "Aucun service n'écoute sur localhost:80 côté serveur : les connexions au tunnel échouent.")
+            // Said to start for half a second, connected or not.
+            let starting = await h.supervisor.status(of: tunnel, state: .starting, lastError: "Broken pipe", reconnections: 1)
+            #expect(starting.forwardErrors == 2 && starting.forwardError == told.forwardError)
+            #expect(starting.lastError == "Broken pipe")
         }
         // Through a SOCKS proxy, it is one site among others that is refused.
         var proxy = sessionTunnel(autoRestart: false)
@@ -417,10 +421,10 @@ struct TunnelSupervisorTests {
         /// ignores SIGTERM and keeps stderr open, as a ProxyJump's ssh may:
         /// the exit is then handled 0.5 s late. It logs the launch (`$$` is
         /// still the parent), so both are ready once the line is there.
-        func script(onOldPort: String) -> String {
+        func script(onOldPort: String, onSIGTERM: String = "exit 0") -> String {
             """
             while [ "$1" != -L ]; do shift; done
-            trap 'exit 0' TERM
+            trap '\(onSIGTERM)' TERM
             (trap '' TERM; echo "$$ $2" >> '\(url.path(percentEncoded: false))'; exec sleep 10) &
             case $2 in *:18000:*) \(onOldPort);; esac
             wait
@@ -483,6 +487,104 @@ struct TunnelSupervisorTests {
         await h.supervisor.stop(id: tunnel.id)
         #expect(!TunnelSupervisor.isAlive(try #require(pid)))
         #expect(await h.supervisor.states[tunnel.id] == .stopped)
+        h.observer.cancel()
+    }
+
+    // MARK: - Restart
+
+    private func runningPID(_ h: Harness, _ tunnel: TunnelConfig) async -> Int32? {
+        if case .running(let pid, _) = await h.supervisor.states[tunnel.id] { pid } else { nil }
+    }
+
+    /// One new ssh, with the configuration given, and no trace of a failure.
+    @Test func aRestartReplacesTheSSH() async throws {
+        let log = LaunchLog()
+        // The fake ssh finds its port after an address.
+        let session = systemTunnel().with { $0.mode = .session; $0.keyRef = nil; $0.localBindAddress = "127.0.0.1" }
+        for tunnel in [systemTunnel(), session] {
+            try? FileManager.default.removeItem(at: log.url)
+            let h = try makeHarness(script: log.script(onOldPort: ":"), sleep: .hang)
+            await h.supervisor.start(tunnel)
+            try await waitUntil(h.recorder) { log.ports == [18000] }
+            let old = try #require(log.lastPID)
+
+            await h.supervisor.restart(tunnel.with { $0.localPort = 18002 })
+            #expect(!TunnelSupervisor.isAlive(old))
+            #expect(await h.supervisor.states[tunnel.id] == .starting)
+            // Long enough for the late end of the old ssh to be handled.
+            try await Task.sleep(for: .milliseconds(800))
+            #expect(log.ports == [18000, 18002])
+            #expect(await runningPID(h, tunnel) == log.lastPID)
+            #expect(await h.supervisor.lastFailure(for: tunnel.id) == nil)
+            #expect(h.recorder.delays.isEmpty)
+            await h.supervisor.stopAll()
+            h.observer.cancel()
+        }
+    }
+
+    /// It was awaiting its next attempt, or had given up: now, and as if it had
+    /// never failed.
+    @Test func aRestartDoesNotWaitForTheNextAttempt() async throws {
+        let h = try makeHarness(script: "exit 255", sleep: .hang)
+        let tunnel = systemTunnel()
+        await h.supervisor.start(tunnel)
+        for count in 1...3 {
+            try await waitUntil(h.recorder) { h.recorder.delays.count == count }
+            await h.supervisor.restart(tunnel)
+        }
+        try await waitUntil(h.recorder) { h.recorder.delays.count == 4 }
+        #expect(h.recorder.delays == [1, 1, 1, 1])
+        await h.supervisor.stop(id: tunnel.id)
+
+        let failed = try makeHarness(script: "exit 255", sleep: .hang)
+        let session = sessionTunnel(autoRestart: false)
+        for count in 1...2 {
+            await failed.supervisor.restart(session)
+            try await waitUntil(failed.recorder) {
+                failed.recorder.states.filter { if case .failed = $0 { true } else { false } }.count == count
+            }
+        }
+        h.observer.cancel()
+        failed.observer.cancel()
+    }
+
+    /// The user stops the tunnel, or quits, while its ssh takes its time to end:
+    /// it must not come back.
+    @Test func aStopDuringARestartWins() async throws {
+        for stops in [{ await $0.stop(id: $1) }, { supervisor, _ in await supervisor.stopAll() }]
+            as [@Sendable (TunnelSupervisor, UUID) async -> Void] {
+            let log = LaunchLog()
+            let h = try makeHarness(script: log.script(onOldPort: ":", onSIGTERM: "sleep 0.4; exit 0"), sleep: .hang)
+            let tunnel = systemTunnel()
+            await h.supervisor.start(tunnel)
+            try await waitUntil(h.recorder) { log.ports == [18000] }
+            async let restart: Void = h.supervisor.restart(tunnel)
+            try await Task.sleep(for: .milliseconds(150))
+            await stops(h.supervisor, tunnel.id)
+            await restart
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(log.ports == [18000])
+            #expect(await h.supervisor.states[tunnel.id] == .stopped)
+            h.observer.cancel()
+        }
+    }
+
+    /// Whoever asks last, or both at once: the tunnel ends up running, once.
+    @Test func restartsAtTheSameTimeLeaveASingleSSH() async throws {
+        let log = LaunchLog()
+        let h = try makeHarness(script: log.script(onOldPort: ":", onSIGTERM: "sleep 0.4; exit 0"), sleep: .hang)
+        let tunnel = systemTunnel()
+        await h.supervisor.start(tunnel)
+        try await waitUntil(h.recorder) { log.ports == [18000] }
+        async let stop: Void = h.supervisor.stop(id: tunnel.id)
+        try await Task.sleep(for: .milliseconds(100))
+        async let first: Void = h.supervisor.restart(tunnel)
+        async let second: Void = h.supervisor.restart(tunnel)
+        _ = await (stop, first, second)
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(log.ports == [18000, 18000])
+        #expect(await runningPID(h, tunnel) == log.lastPID)
+        await h.supervisor.stopAll()
         h.observer.cancel()
     }
 

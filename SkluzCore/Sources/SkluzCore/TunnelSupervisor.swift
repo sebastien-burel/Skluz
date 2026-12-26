@@ -70,6 +70,8 @@ public actor TunnelSupervisor {
     private var userStoppedIds: Set<UUID> = []
     /// Tunnels killed on purpose to be respawned at once (network change).
     private var immediateRestartIds: Set<UUID> = []
+    /// Tunnels that `restart` is stopping, to start them again.
+    private var restartingIds: Set<UUID> = []
     /// Why the last run of each tunnel ended, kept across reconnections.
     private var lastFailures: [UUID: String] = [:]
     private var reconnectAttempts: [UUID: Int] = [:]
@@ -112,6 +114,20 @@ public actor TunnelSupervisor {
     /// On return ssh has exited and its run is forgotten: a start right after
     /// launches the configuration it is given.
     public func stop(id: UUID) async {
+        restartingIds.remove(id)
+        await halt(id: id)
+    }
+
+    /// Stops a tunnel, if it runs, then starts it with the configuration given.
+    /// Stopped by someone else in between, it stays so.
+    public func restart(_ tunnel: TunnelConfig) async {
+        restartingIds.insert(tunnel.id)
+        await halt(id: tunnel.id)
+        guard restartingIds.remove(tunnel.id) != nil else { return }
+        start(tunnel)
+    }
+
+    private func halt(id: UUID) async {
         cancelReconnect(id: id)
         reconnectAttempts[id] = 0
         immediateRestartIds.remove(id)
@@ -161,6 +177,7 @@ public actor TunnelSupervisor {
             cancelReconnect(id: id)
         }
         immediateRestartIds.removeAll()
+        restartingIds.removeAll()
 
         let snapshot = running
         guard !snapshot.isEmpty else { return }
@@ -265,16 +282,17 @@ public actor TunnelSupervisor {
            let issue = HostKeys.failure(inLog: await logStore?.lines(for: tunnel.id, last: 30) ?? []) {
             status.phase = issue
         }
-        if status.phase == .up || status.phase == .starting,
-           let address = tunnel.localAddress, let pid = running[tunnel.id]?.pid {
-            status.listening = Self.isListening(pid: pid, address: address, port: tunnel.localPort)
-        }
         // Past errors of a tunnel that is up again would only mislead;
-        // `reconnections` still tells it flapped. Refused forwards are what
-        // matters then. A SOCKS proxy has no destination of its own: what one
-        // of its clients is refused says nothing of the tunnel.
-        if status.phase == .up {
-            status.lastError = nil
+        // `reconnections` still tells it flapped.
+        if status.phase == .up { status.lastError = nil }
+        // Refused forwards are what matters then, from the start: ssh may well
+        // be connected before it is said to be up.
+        if status.phase == .up || status.phase == .starting {
+            if let address = tunnel.localAddress, let pid = running[tunnel.id]?.pid {
+                status.listening = Self.isListening(pid: pid, address: address, port: tunnel.localPort)
+            }
+            // A SOCKS proxy has no destination of its own: what one of its
+            // clients is refused says nothing of the tunnel.
             if tunnel.type == .localForward {
                 // Unknown for an adopted ssh, whose errors nobody reads.
                 status.forwardErrors = running[tunnel.id]?.stderr?.forwardFailures

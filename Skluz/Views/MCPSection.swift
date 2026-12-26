@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import SkluzMCP
 
-/// « Assistants (MCP) » in Preferences (`docs/PLAN_MCP.md`, phase 2).
+/// « Assistants (MCP) » in Preferences (`docs/PLAN_MCP.md`, phases 2 and 4).
 struct MCPSection: View {
     let mcp: MCPController
     @State private var isConfirmingRenewal = false
@@ -22,14 +22,19 @@ struct MCPSection: View {
                     CopyButton(text: mcp.address)
                 }
                 LabeledContent("Accès") {
-                    Picker("Accès", selection: .constant(settings.access)) {
+                    Picker("Accès", selection: Binding(get: { settings.access }, set: { mcp.setAccess($0) })) {
                         Text("Lecture seule").tag(MCPSettings.Access.read)
-                        // Greyed out until the commands exist (phase 4).
-                        Text("Lecture et pilotage").tag(MCPSettings.Access.control).selectionDisabled()
+                        Text("Lecture et pilotage").tag(MCPSettings.Access.control)
                     }
                     .labelsHidden()
                     .pickerStyle(.radioGroup)
                     .horizontalRadioGroupLayout()
+                }
+                if settings.access == .control {
+                    Text("L'assistant peut démarrer, arrêter et relancer les tunnels existants. Il ne peut ni en créer, ni en "
+                         + "modifier.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 token(createdAt: settings.tokenCreatedAt)
                 status

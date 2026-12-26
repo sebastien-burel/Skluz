@@ -76,6 +76,13 @@ final class MCPController {
         }
     }
 
+    /// Followed from the next request on.
+    func setAccess(_ access: MCPSettings.Access) {
+        guard var settings = current() else { return }
+        settings.access = access
+        save(settings)
+    }
+
     /// The previous token is refused from the next request on. Also opens the
     /// port again if another program held it.
     func renewToken() {
@@ -175,6 +182,29 @@ private struct AppTunnels: TunnelControlling {
         switch tunnel.mode {
         case .session: Array(await session.logLines(for: tunnel.status.id).suffix(count))
         case .system:  try await system.logLines(for: tunnel.status.id, last: count)
+        }
+    }
+
+    @MainActor func start(_ tunnel: TunnelSnapshot) async throws {
+        let id = tunnel.status.id
+        switch tunnel.mode {
+        case .session: await session.startTunnel(id: id)
+        // Enabled already, it only awaits its next attempt.
+        case .system:  try await tunnel.status.enabled ? system.restart(id: id) : system.setEnabled(id: id, true)
+        }
+    }
+
+    @MainActor func stop(_ tunnel: TunnelSnapshot) async throws {
+        switch tunnel.mode {
+        case .session: await session.stopTunnel(id: tunnel.status.id)
+        case .system:  try await system.setEnabled(id: tunnel.status.id, false)
+        }
+    }
+
+    @MainActor func restart(_ tunnel: TunnelSnapshot) async throws {
+        switch tunnel.mode {
+        case .session: await session.restartTunnel(id: tunnel.status.id)
+        case .system:  try await system.restart(id: tunnel.status.id)
         }
     }
 }

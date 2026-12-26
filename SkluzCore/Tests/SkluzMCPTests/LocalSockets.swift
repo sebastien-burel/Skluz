@@ -83,9 +83,9 @@ func onAThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
 final class LocalServer: Sendable {
     let port: Int
 
-    init?(_ treat: @escaping @Sendable (Int32) -> Void) {
-        guard let listener = Listener.anywhere() else { return nil }
-        port = Int(listener.port)
+    init?(port: Int? = nil, _ treat: @escaping @Sendable (Int32) -> Void) {
+        guard let listener = port.map({ Listener(port: UInt16($0), shared: true) }) ?? Listener.anywhere() else { return nil }
+        self.port = Int(listener.port)
         let fd = listener.keep()
         Thread.detachNewThread {
             while case let client = accept(fd, nil, nil), client >= 0 {

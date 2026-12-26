@@ -7,6 +7,34 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct PortProbeTests {
 
+    /// As ssh would find out: another program listens there, or not, whatever
+    /// connections were there a moment ago.
+    @Test func aPortTakenIsRecognised() async throws {
+        let holder = try #require(Listener.anywhere())
+        let port = Int(holder.port)
+        #expect(await PortProbe.isTaken("127.0.0.1", port))
+        #expect(await !PortProbe.isTaken("::1", port))
+        #expect(await PortProbe.run("127.0.0.1", port, watching: .milliseconds(10), reacting: .milliseconds(10),
+                                    waiting: .milliseconds(10)) == .silent)
+        holder.close()
+        #expect(await !PortProbe.isTaken("127.0.0.1", port))
+        #expect(await !PortProbe.isTaken("nulle.part.invalid", port))
+        // It holds nothing afterwards.
+        #expect(Listener(port: UInt16(port), shared: true) != nil)
+    }
+
+    /// A tunnel can be started right after it was stopped: the connections it
+    /// closed mark its port for a while, which ssh does not mind.
+    @Test func aPortJustReleasedIsFree() async throws {
+        let holder = try #require(Listener.anywhere())
+        let port = Int(holder.port), fd = holder.keep()
+        async let seen = PortProbe.run("127.0.0.1", port)
+        await onAThread { _ = Darwin.close(accept(fd, nil, nil)) }
+        #expect(await seen == .hungUp)
+        Darwin.close(fd)
+        #expect(await !PortProbe.isTaken("127.0.0.1", port))
+    }
+
     /// Shorter than in production, where it takes up to 5 s.
     private func probe(_ port: Int, on address: String = "127.0.0.1") async -> PortProbe.Outcome {
         await PortProbe.run(address, port, watching: .milliseconds(400), reacting: .milliseconds(500),

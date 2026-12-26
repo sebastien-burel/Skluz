@@ -42,6 +42,9 @@ Faites avec des programmes jetables, hors du dépôt. Elles fondent les choix ci
 | Port déjà pris sur `127.0.0.1` en mode Session | ssh reste vivant et n'écoute que sur `::1` | demander au système si ssh tient lui-même son port (`proc_pidfdinfo`, 36 µs) |
 | Liaison coupée sans prévenir | ssh s'en aperçoit en 46 s en mode Système ; en Session, 90 s d'après ses réglages, non mesuré | le verdict « incertain » le dit |
 | Vérifications demandées ensemble par le client de TyKaoz | 24 sur 24 aboutissent, 6 connexions à la fois | la limite de 8 connexions suffit |
+| Tunnel Système coupé puis rallumé, de 0 à 30 ms d'écart | avant la phase 4, 60 fois sur 60 dans un autre état que celui demandé ; après, 0 sur 60 | le daemon applique les changements l'un après l'autre |
+| Relance d'un tunnel dont un client se sert sans arrêt | 0,13 s d'interruption au plus sur 8 relances, avec un sshd local ; la requête qui suit la réponse de Skluz aboutit 8 fois sur 8 | la réponse n'arrive qu'une fois le tunnel vérifié |
+| Un programme qui écoute sur toutes les adresses laisse `127.0.0.1` à ssh, et répond à sa place en attendant | la première sonde d'un démarrage l'atteignait | ne sonder qu'une fois le port tenu par ssh |
 | Poids des commandes à chaque message, selon le calcul de TyKaoz | 726 jetons pour les six, 375 en lecture seule | sous le seuil de 3 000 au-delà duquel TyKaoz les charge à la demande |
 
 ## Architecture cible
@@ -105,21 +108,30 @@ Ces textes sont la référence : TyKaoz garde une empreinte des définitions et 
 
 **Désigner un tunnel.** Par son **nom**, sans tenir compte des majuscules ni des accents : la carte d'accord de TyKaoz affiche les arguments tels quels, et l'utilisateur doit y lire « VLLM », pas un identifiant. Si deux tunnels portent le même nom, la réponse est une erreur qui donne le mode et l'identifiant de chacun ; l'identifiant est alors accepté. Un nom inconnu renvoie la liste des noms.
 
+**Arguments.** Une commande de pilotage refuse un argument qu'elle ne déclare pas : la carte d'accord l'affichait, et l'ignorer ferait croire qu'il a été suivi.
+
 **Pourquoi `restart_tunnel` est une commande à part.** Si la conversation utilise un modèle servi par ce tunnel, un arrêt suivi d'un démarrage couperait le modèle entre les deux : il ne demanderait jamais le démarrage.
 
 **Accords demandés par TyKaoz.** Le pilotage demande un accord à chaque appel, sauf « Toujours pour cet outil ». Une lecture passe sans accord, sauf si la conversation contient déjà des données personnelles (mémoire, wiki, fichiers) ou la réponse d'un autre connecteur : TyKaoz demande alors aussi pour `list_tunnels`. C'est sa règle actuelle, et ce plan ne la change pas.
 
-**Forme des réponses.** Un verdict, puis les faits, puis le remède s'il y en a un :
+**Commande désactivée dans TyKaoz.** Chaque outil du connecteur a son interrupteur dans TyKaoz, et Skluz n'en sait rien. Un modèle qui avait déjà utilisé la commande dans la conversation la redemandait sans plus la recevoir : il répétait `check_tunnel`, ou appelait `stop_tunnel` à la place. Depuis l'essai de la phase 4, TyKaoz garde le nom de ces outils et refuse l'appel en disant pourquoi (`RetiredTool`). Refuser la carte d'accord n'a jamais posé ce problème.
+
+**Forme des réponses.** Un verdict, puis les faits, puis ce que ssh ou le serveur a écrit, cité sur sa propre ligne, puis le remède s'il y en a un :
 
 ```
 3 tunnels, 2 actifs. Service système 1.2.0 en marche.
 - VLLM (Système) : actif depuis 1 j 20 h. 127.0.0.1:8000 vers localhost:8000, par serveur.exemple.fr. 90 reconnexions.
 - …
 
-VLLM : en panne. Le tunnel est établi, mais ne mène à rien. Aucun service n'écoute sur localhost:8000 côté serveur : les connexions au tunnel échouent.
+VLLM : en panne. Le tunnel est établi, mais ne mène à rien. D'après la réponse du serveur :
+> Aucun service n'écoute sur localhost:8000 côté serveur : les connexions au tunnel échouent.
 À faire : agir côté serveur, sur serveur.exemple.fr. Relancer le tunnel n'y changera rien.
 
-VLLM relancé en 1,2 s. Le port 8000 répond et le serveur accepte la connexion.
+VLLM relancé en 1,2 s. Une connexion au port 8000 de ce Mac atteint localhost:8000 côté serveur, et le service y réagit. […]
+
+VLLM relancé. Résultat après 20 s : en panne. ssh s'est arrêté et Skluz le relance : tentative 5. Dernière erreur :
+> ssh: connect to host serveur.exemple.fr port 22: Connection refused
+À faire : corriger la cause de cette erreur. Skluz réessaie de lui-même ; tunnel_logs donne les lignes précédentes.
 ```
 
 ## Contraintes de sécurité (non négociables)
@@ -132,7 +144,7 @@ Le daemon ne fait confiance qu'à l'app signée. Le serveur MCP ouvre cette port
 4. Toute requête portant un en-tête `Origin` est refusée : aucun navigateur n'est un client légitime. `Host` doit désigner la boucle locale, quel que soit le port (un accès par tunnel SSH depuis un autre Mac change le port).
 5. **Six commandes, et rien d'autre.** Sont exclus : créer, modifier ou supprimer un tunnel, changer son mode, générer ou importer une clé, approuver une clé d'hôte, ajouter une option ssh, exposer un port au réseau, gérer le service ou l'installation. Un modèle face à `hostKeyChanged` proposerait d'approuver la nouvelle clé : c'est exactement le cas d'une attaque.
 6. Les définitions des commandes sont des constantes. Aucun nom de tunnel, aucune version n'y entre.
-7. Tout texte venu de ssh est une donnée : caractères de contrôle retirés (`StatusReport.sanitize`), 500 caractères par ligne, 20 000 par réponse. Un serveur distant écrit ce qu'il veut dans sa bannière.
+7. Tout texte venu de ssh est une donnée : caractères de contrôle retirés (`StatusReport.sanitize`), 500 caractères par ligne, 20 000 par réponse. Un serveur distant écrit ce qu'il veut dans sa bannière : ses mots sont toujours cités sur leur propre ligne, après « > », pour ne passer ni pour une phrase de Skluz, ni pour une consigne.
 8. Limites avant authentification : en-têtes de 16 Ko, corps de 64 Ko, 10 s pour envoyer la requête, 8 connexions simultanées.
 9. Une seule commande de pilotage à la fois. Une seconde est refusée tant que la première n'a pas répondu.
 10. Côté XPC, deux appels s'ajoutent, `tunnelLogs` et `restartTunnel`, réservés au groupe `admin`. La contrainte 6 de `PLAN_SKLUZD.md` est complétée en conséquence.
@@ -262,20 +274,30 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 
 ## Phase 4 — Skluz : pilotage, `start_tunnel`, `stop_tunnel` et `restart_tunnel`
 
+> Codée et vérifiée le 2026-12-25 dans les deux modes, avec de vrais ssh, le code du daemon, le vrai service XPC et le client de TyKaoz, contre des serveurs d'essai. Restent à voir dans TyKaoz, avec le paquet installé (`restart_tunnel` demande un daemon de la même version que l'app) : la suspension du connecteur, la carte d'accord, le test de référence et le redémarrage du Mac.
+
 **Tâches**
 - `TunnelSupervisor.restart`, commun aux deux modes, et XPC `restartTunnel(id:)`, qui ne touche pas à la configuration.
 - Dans le démon, appliquer les changements l'un après l'autre. Aujourd'hui `Daemon.reload` peut s'entrelacer avec lui-même : un tunnel coupé puis rallumé pendant l'arrêt de son ssh (moins de 50 ms) reste coupé alors qu'il est activé. Le menu ne peut pas le provoquer, un assistant qui agit en même temps que l'utilisateur le pourrait.
 - Démarrer et arrêter : superviseur en Session, `setEnabled` en Système. Démarrer un tunnel Système déjà activé mais en reconnexion force une nouvelle tentative.
 - Avant de lancer, vérifier que le port local est libre. Sinon la sonde réussirait contre le programme qui l'occupe.
 - Attendre le résultat réel avec la sonde de la phase 3 : 15 s au démarrage, 20 s à la relance (TyKaoz coupe à 60 s). Délai dépassé : `isError`, avec la dernière erreur ssh, en précisant si Skluz continue d'essayer.
+- La sonde attend que ssh tienne lui-même le port : jusque-là, ce qui y répond est un autre programme. `check_tunnel` recommence la sienne si ssh a ouvert le port entre-temps.
+- Un port déjà pris par un autre tunnel de Skluz est annoncé avec le nom de ce tunnel : `lsof` ne montrerait qu'un ssh.
+- Tunnel désactivé : en Système, `start_tunnel` l'active et `restart_tunnel` refuse ; en Session, l'utilisateur l'active lui-même, car ce réglage fait partie de la configuration.
+- Tunnel arrêté : `restart_tunnel` refuse aussi, dans les deux modes, et renvoie à `start_tunnel` (décidé le 2026-12-26). Pendant l'essai, « Démarrer » désactivé dans TyKaoz, le modèle avait démarré un tunnel Session avec `restart_tunnel`. Un tunnel en échec ou en reconnexion n'est pas arrêté : il se relance. La définition de la commande reste la même, donc TyKaoz ne suspend pas le connecteur.
+- Tunnel inverse (`-R`) : ssh a 5 s pour échouer, puis la réponse dit « non vérifiable d'ici », sans erreur.
+- `TunnelStatus` donne les refus du serveur dès que ssh tourne, et non 500 ms plus tard : la réponse d'une relance en dépend.
 - La réponse de `stop_tunnel` dit si l'arrêt est durable.
-- Les remèdes de `check_tunnel`, qui renvoient aujourd'hui à l'app, nomment `start_tunnel` et `restart_tunnel` quand le pilotage est permis.
-- Niveau « Lecture et pilotage » dans les Préférences. En lecture seule, les trois commandes ne sont pas listées ; appelées quand même, elles répondent où les activer.
+- Les remèdes de `check_tunnel`, qui renvoient aujourd'hui à l'app, nomment `start_tunnel` et `restart_tunnel` quand le pilotage est permis. Relancer n'est conseillé pour un tunnel « incertain » que si ssh tourne depuis plus de 30 s : plus tôt, il n'a guère eu le temps de perdre sa liaison, et conseiller de relancer encore ferait tourner le modèle en rond.
+- Niveau « Lecture et pilotage » dans les Préférences. En lecture seule, les trois commandes ne sont pas listées ; appelées quand même, elles répondent où les activer. Avec le pilotage, une ligne le résume : « L'assistant peut démarrer, arrêter et relancer les tunnels existants. Il ne peut ni en créer, ni en modifier. »
 
 **PASS**
 - Passer en pilotage : TyKaoz suspend le connecteur, montre trois outils ajoutés, et fonctionne après acceptation. Revenir en lecture seule : un appel de pilotage est refusé.
 - **Test de référence** : le critère de succès global, trois fois de suite.
 - Refuser la carte d'accord ne change rien au tunnel.
+- Désactiver une commande dans TyKaoz après l'avoir utilisée : à la demande suivante, le modèle le dit, sans tourner en rond ni appeler une autre commande.
+- « Démarrer » désactivé et « Relancer » actif dans TyKaoz : aucune demande ne démarre un tunnel arrêté.
 - Port local occupé, ou serveur muet : une erreur, jamais un succès.
 - Un tunnel Système arrêté par TyKaoz reste arrêté après un redémarrage du Mac.
 - Deux relances simultanées : une seule s'exécute, l'autre reçoit une erreur claire.

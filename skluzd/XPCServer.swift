@@ -181,6 +181,12 @@ final class DaemonService: NSObject, SkluzDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func restartTunnel(id: String, reply: @escaping @Sendable (String?) -> Void) {
+        mutate("restartTunnel", reply: reply) { daemon in
+            try await daemon.restart(id: try Self.parse(id))
+        }
+    }
+
     // MARK: - Update and removal
 
     func restart(reply: @escaping @Sendable (String?) -> Void) {

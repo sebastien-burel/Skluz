@@ -8,6 +8,16 @@ public protocol TunnelControlling: Sendable {
     func overview() async -> TunnelOverview
     /// The latest lines ssh wrote for a tunnel, the most recent last.
     func log(of tunnel: TunnelSnapshot, last count: Int) async throws -> [String]
+
+    // These return once ssh is launched, or has exited: what comes of the
+    // tunnel is then for `overview` to tell.
+
+    /// Launches a tunnel that does not run, now even if it was awaiting its
+    /// next attempt. A System tunnel is enabled for good.
+    func start(_ tunnel: TunnelSnapshot) async throws
+    /// A System tunnel is disabled for good.
+    func stop(_ tunnel: TunnelSnapshot) async throws
+    func restart(_ tunnel: TunnelSnapshot) async throws
 }
 
 public struct TunnelOverview: Equatable, Sendable {
@@ -45,6 +55,8 @@ public struct TunnelSnapshot: Equatable, Sendable {
     public let localAddress: String?
     public let destinationHost: String
     public let destinationPort: Int
+    /// Launched by the app each time it opens, in Session mode.
+    public let startsWithApp: Bool
     public let status: TunnelStatus
 
     public init(tunnel: TunnelConfig, status: TunnelStatus) {
@@ -55,6 +67,13 @@ public struct TunnelSnapshot: Equatable, Sendable {
         localAddress = tunnel.localAddress
         destinationHost = tunnel.remoteHost ?? "localhost"
         destinationPort = tunnel.remotePort ?? tunnel.localPort
+        startsWithApp = tunnel.mode == .session && tunnel.autoStart && tunnel.enabled
         self.status = status
     }
+
+    /// Whether its ssh runs, connected or not.
+    var isRunning: Bool { status.phase == .up || status.phase == .starting }
+
+    /// Whether its ssh holds its local port, `nil` if it cannot be told.
+    var holdsItsPort: Bool? { isRunning ? status.listening : false }
 }

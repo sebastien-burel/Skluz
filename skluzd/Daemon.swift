@@ -28,6 +28,8 @@ actor Daemon {
     private var hasAdoptedOrphans = false
     /// Why no tunnel runs, when the config was refused.
     private var configProblem: String?
+    private var isChanging = false
+    private var turns: [CheckedContinuation<Void, Never>] = []
 
     init(paths: SystemPaths, ownership: FileOwnership) {
         self.paths = paths
@@ -55,6 +57,8 @@ actor Daemon {
     /// Initial load, `SIGHUP` and every XPC mutation: applies the config, or
     /// stops everything if it can no longer be trusted.
     func reload(reason: String) async {
+        await takeTurn()
+        defer { endTurn() }
         let loaded: [TunnelConfig]
         do {
             loaded = try SystemLayout.loadTunnels(paths, ownership: ownership)
@@ -94,8 +98,10 @@ actor Daemon {
                         + "\(plan.toStart.count) démarré(s), \(plan.toStop.count) arrêté(s).")
     }
 
-    /// `SIGTERM`: stops every ssh child before exiting.
+    /// `SIGTERM`: stops every ssh child before exiting. The last turn, never
+    /// given back: a change that waited would launch ssh again.
     func shutdown() async {
+        await takeTurn()
         Log.supervisor.info("Arrêt demandé : fermeture de \(active.count) tunnel(s).")
         await stopAll()
     }
@@ -156,8 +162,22 @@ actor Daemon {
         }
     }
 
+    /// Relaunches a tunnel without touching the config.
+    func restart(id: UUID) async throws {
+        await takeTurn()
+        defer { endTurn() }
+        guard let tunnel = active[id] else {
+            guard let tunnel = listTunnels().first(where: { $0.id == id }) else { throw DaemonError.notFound(id) }
+            throw DaemonError.invalidRequest("« \(tunnel.name) » est désactivé : il ne peut pas être relancé.")
+        }
+        Log.supervisor.info("« \(tunnel.name) » : relance demandée par XPC.")
+        await supervisor.restart(tunnel)
+    }
+
     /// Uninstall: no tunnel may outlive the service, then the root files go.
     func purge() async throws {
+        await takeTurn()
+        defer { endTurn() }
         Log.config.info("Désinstallation demandée : arrêt des tunnels et suppression de la configuration.")
         await stopAll()
         configured = []
@@ -172,6 +192,8 @@ actor Daemon {
     /// After a host key was trusted: retry its tunnels now rather than after
     /// their backoff.
     func retryTunnels(host: String, port: Int) async {
+        await takeTurn()
+        defer { endTurn() }
         let states = await supervisor.states
         for tunnel in active.values where tunnel.host == host && (tunnel.port ?? 22) == port {
             if case .running = states[tunnel.id] { continue }
@@ -191,6 +213,22 @@ actor Daemon {
     }
 
     // MARK: - Helpers
+
+    /// What changes the tunnels is applied one at a time, in the order it was
+    /// asked: stopping one takes a while, and whoever wanted it back meanwhile
+    /// would find it still there, and leave it stopped.
+    private func takeTurn() async {
+        guard isChanging else {
+            isChanging = true
+            return
+        }
+        await withCheckedContinuation { turns.append($0) }
+    }
+
+    /// Hands over to the next one, if any.
+    private func endTurn() {
+        if turns.isEmpty { isChanging = false } else { turns.removeFirst().resume() }
+    }
 
     private func stopAll() async {
         await supervisor.stopAll()

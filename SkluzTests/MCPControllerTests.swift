@@ -22,9 +22,10 @@ struct MCPControllerTests {
     }
 
     /// Settings already there, on a port nobody uses.
-    private func writeSettings(enabled: Bool = true) throws -> (port: UInt16, token: String) {
+    private func writeSettings(enabled: Bool = true, access: MCPSettings.Access = .read) throws -> (port: UInt16, token: String) {
         var (settings, token) = MCPSettings.create()
         settings.isEnabled = enabled
+        settings.access = access
         settings.port = try #require(HeldPort.anywhere()).release()
         try settings.save(to: url)
         return (settings.port, token)
@@ -97,6 +98,23 @@ struct MCPControllerTests {
             #expect(mcp.state == (mcp.isEnabled ? .listening(port: port) : .off))
             #expect(await ask(port, token)?.status == (mcp.isEnabled ? 200 : nil))
         }
+    }
+
+    /// From the next request on, the port staying open and the token the same.
+    @Test func theAccessIsFollowedAtOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (port, token) = try writeSettings()
+        let mcp = try await controller()
+        await mcp.start()
+        for access in [MCPSettings.Access.control, .read] {
+            mcp.setAccess(access)
+            await mcp.change?.value
+            #expect(mcp.settings?.access == access && mcp.newToken == nil && mcp.state == .listening(port: port))
+            #expect(try MCPSettings.load(from: url)?.access == access)
+            let answer = try #require(await ask(port, token, "restart_tunnel", tunnel: "Base")).text
+            #expect(answer.contains(access == .control ? "Aucun tunnel ne s'appelle « Base »." : "restart_tunnel n'est pas permis"))
+        }
+        await mcp.stop()
     }
 
     @Test func aNewTokenIsShownOnceAndRefusesTheOldOne() async throws {
@@ -269,13 +287,60 @@ struct MCPControllerTests {
         let route = "127.0.0.1:5433 vers localhost:5432, par"
         #expect(text.contains("3 tunnels, 1 actif."))
         #expect(text.contains(#/- ouvert \(Session\) : actif depuis \d+ s\. /#), "\(text)")
-        #expect(text.contains("- relance (Session) : en reconnexion. \(route) relance. 1 reconnexion. Dernière erreur : Connection refused."), "\(text)")
-        #expect(text.contains("- perdu (Session) : en échec. \(route) perdu. Dernière erreur : Connection refused."), "\(text)")
+        #expect(text.contains(#"- relance (Session) : en reconnexion. \#(route) relance. 1 reconnexion. Dernière erreur :\n  > Connection refused"#), "\(text)")
+        #expect(text.contains(#"- perdu (Session) : en échec. \#(route) perdu. Dernière erreur :\n  > Connection refused"#), "\(text)")
     }
 
-    /// It may not know the call, and would hang up on it.
-    @Test func aServiceOfUnknownVersionIsNotAskedForItsLog() async {
+    /// It may not know the calls, and would hang up on them.
+    @Test func aServiceOfUnknownVersionIsNotAskedWhatIsNew() async {
         await #expect(throws: DaemonClientError.outdated) { try await SystemTunnelsModel().logLines(for: UUID(), last: 5) }
+        await #expect(throws: DaemonClientError.outdated) { try await SystemTunnelsModel().restart(id: UUID()) }
+    }
+
+    /// Started, restarted and stopped as from the menu, a script in the place of
+    /// ssh; what the assistant is told is what the port really does.
+    @Test func aSessionTunnelIsControlled() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (port, token) = try writeSettings(access: .control)
+        let local = Int(try #require(HeldPort.anywhere()).release())
+        let script = """
+            case "$*" in
+            *refus*) echo 'Permission denied (publickey).' >&2; exit 255;;
+            *) exec /usr/bin/nc -lkd 127.0.0.1 \(local);;
+            esac
+            """
+        let runner = TunnelSupervisor(environment: .init(
+            sshExecutable: URL(filePath: "/bin/sh"), leadingArguments: ["-c", script], systemPaths: .standard,
+            now: { Date() }, sleep: { _ in try await Task.sleep(for: .seconds(60)) }, random: { 0 }))
+        let tunnels = [("Base", "ouvert", true), ("Refus", "refus", true), ("Coupé", "ouvert", false)].map { name, host, enabled in
+            TunnelConfig(name: name, type: .localForward, host: host, localPort: local, remoteHost: "localhost", remotePort: 5432,
+                         enabled: enabled)
+        }
+        let mcp = try await controller(tunnels, runner: runner)
+        await mcp.start()
+        func pid() async -> Int32? {
+            if case .running(let pid, _) = await runner.states[tunnels[0].id] { pid } else { nil }
+        }
+        func answer(_ command: String, _ tunnel: String) async throws -> String {
+            try #require(await ask(port, token, command, tunnel: tunnel)).text
+        }
+
+        #expect(try await answer("start_tunnel", "base").contains(#/Base démarré en \d,\d s\. Une connexion au port /#))
+        let first = await pid()
+        #expect(try await answer("start_tunnel", "Base").contains("Base était déjà démarré. Une connexion au port"))
+        #expect(await pid() == first && first != nil)
+        #expect(try await answer("restart_tunnel", "Base").contains(#/Base relancé en \d,\d s\. Une connexion au port /#))
+        #expect(await pid() != first)
+        #expect(try await answer("start_tunnel", "Refus").contains("déjà pris par un autre tunnel, « Base »."))
+        #expect(try await answer("stop_tunnel", "Base").contains("Base arrêté. Arrêt durable : Skluz ne le démarrera pas de lui-même."))
+        #expect(try await answer("restart_tunnel", "Base").contains("Base n'a pas été relancé. Il est arrêté."))
+        #expect(await runner.states[tunnels[0].id] == .stopped)
+        #expect(try await answer("start_tunnel", "Refus").contains(#"n'essaie plus de le lancer. Dernière erreur :\n> Permission denied (publickey).\n"#))
+        #expect(try await answer("start_tunnel", "coupe").contains("Coupé n'a pas été démarré. Il est désactivé dans Skluz."))
+        #expect(await runner.states[tunnels[2].id] == nil)
+        #expect(mcp.lastCall?.command == "start_tunnel")
+        await runner.stopAll()
+        await mcp.stop()
     }
 
     /// A script in the place of ssh: `nc` holds the port of the one that is
@@ -337,26 +402,35 @@ private final class HeldPort {
 
     private init?(_ port: UInt16) {
         self.port = port
+        let fd = fd
+        guard Self.reach(port, { bind(fd, $0, $1) }), listen(fd, 1) == 0 else { return nil }
+    }
+
+    private static func reach(_ port: UInt16, _ call: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Bool {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
-        let fd = fd
-        let isHeld = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 && listen(fd, 1) == 0
-            }
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { call($0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
         }
-        guard isHeld else { return nil }
     }
 
     deinit { if fd >= 0 { close(fd) } }
 
+    /// Returns once the port is free: a program that another test launches holds
+    /// a copy of our socket for an instant.
     @discardableResult
     func release() -> UInt16 {
         close(fd)
         fd = -1
+        for _ in 0..<200 {
+            let client = socket(AF_INET, SOCK_STREAM, 0)
+            defer { close(client) }
+            guard Self.reach(port, { connect(client, $0, $1) }) else { break }
+            usleep(1000)
+        }
         return port
     }
 }

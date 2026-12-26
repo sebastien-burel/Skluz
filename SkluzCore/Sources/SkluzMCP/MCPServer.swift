@@ -45,19 +45,25 @@ public actor MCPServer {
     private let version: String
     private let tunnels: any TunnelControlling
     private let limits: LoopbackServer.Limits
+    private let patience: TunnelPilot.Patience
     private let logger = Logger(subsystem: "net.haruni.skluz", category: "mcp")
     private var settings: MCPSettings?
     private var http: LoopbackServer?
+    /// The command that acts on a tunnel at this moment, and on which one: a
+    /// single one at a time (constraint 9).
+    private var underway: (command: MCPCommand, tunnel: String)?
 
     /// `version` is the app's, told to the client.
     public init(version: String, tunnels: any TunnelControlling) {
         self.init(version: version, tunnels: tunnels, limits: LoopbackServer.Limits())
     }
 
-    init(version: String, tunnels: any TunnelControlling, limits: LoopbackServer.Limits) {
+    init(version: String, tunnels: any TunnelControlling, limits: LoopbackServer.Limits = .init(),
+         patience: TunnelPilot.Patience = .init()) {
         self.version = version
         self.tunnels = tunnels
         self.limits = limits
+        self.patience = patience
         (events, continuation) = AsyncStream.makeStream(of: Event.self)
     }
 
@@ -171,8 +177,8 @@ public actor MCPServer {
                 "_meta": ["io.modelcontextprotocol/serverInfo": ["name": "Skluz", "version": version]]
             ]
         case "tools/list":
-            return ["resultType": "complete", "tools": MCPCommand.allCases.map(\.definition), "ttlMs": 0,
-                    "cacheScope": "private"]
+            let commands = MCPCommand.allCases.filter { canControl || !$0.isControl }
+            return ["resultType": "complete", "tools": commands.map(\.definition), "ttlMs": 0, "cacheScope": "private"]
         case "tools/call":
             guard let command = call.toolName.flatMap(MCPCommand.init) else {
                 throw RPCError.invalidParams("commande inconnue « \(call.toolName ?? "") »")
@@ -186,59 +192,68 @@ public actor MCPServer {
     /// A failure is an answer too: the assistant reads why.
     private func run(_ command: MCPCommand, _ arguments: MCPArguments) async -> [String: Any] {
         defer { continuation.yield(.called(command: command.rawValue, at: Date())) }
-        let text: String, isError: Bool
+        let answer: CommandAnswer
         do {
-            text = try await answer(command, arguments)
-            isError = false
+            answer = try await self.answer(command, arguments)
         } catch {
-            logger.error("\(command.rawValue, privacy: .public) : échec.")
-            text = TunnelReport.bounded([error.localizedDescription])
-            isError = true
+            answer = Self.failure(error)
+            logger.error("\(command.rawValue, privacy: .public) : \(answer.result, privacy: .public).")
         }
-        return ["resultType": "complete", "content": [["type": "text", "text": text]], "isError": isError]
+        return ["resultType": "complete", "content": [["type": "text", "text": answer.text]], "isError": answer.isError]
     }
 
-    private func answer(_ command: MCPCommand, _ arguments: MCPArguments) async throws -> String {
+    private static func failure(_ error: Error) -> CommandAnswer {
+        CommandAnswer(text: TunnelReport.bounded([error.localizedDescription]), isError: true, result: "échec")
+    }
+
+    private func answer(_ command: MCPCommand, _ arguments: MCPArguments) async throws -> CommandAnswer {
         switch command {
         case .listTunnels:
             let overview = await tunnels.overview()
-            logger.notice("\(command.rawValue, privacy: .public) : \(overview.tunnels.count) tunnel(s).")
-            return TunnelReport.list(overview)
+            let answer = CommandAnswer(text: TunnelReport.list(overview), result: "\(overview.tunnels.count) tunnel(s)")
+            logger.notice("\(command.rawValue, privacy: .public) : \(answer.result, privacy: .public).")
+            return answer
         case .checkTunnel:
-            let tunnel = try await find(arguments)
-            let diagnosis = await diagnose(tunnel)
-            log(command, tunnel, diagnosis.verdict.rawValue)
-            return TunnelReport.check(tunnel, diagnosis)
+            let tunnel = try await find(arguments.tunnel)
+            let diagnosis = await tunnels.diagnose(tunnel, canControl: canControl)
+            return log(command, tunnel, CommandAnswer(text: TunnelReport.check(tunnel, diagnosis),
+                                                      result: diagnosis.verdict.rawValue))
         case .tunnelLogs:
             let count = try arguments.lines
-            let tunnel = try await find(arguments)
+            let tunnel = try await find(arguments.tunnel)
             let lines = try await tunnels.log(of: tunnel, last: count)
-            log(command, tunnel, "\(lines.count) ligne(s)")
-            return TunnelReport.log(lines, of: tunnel)
+            return log(command, tunnel, CommandAnswer(text: TunnelReport.log(lines, of: tunnel),
+                                                      result: "\(lines.count) ligne(s)"))
+        case .startTunnel:   return try await control(command, arguments) { try await $0.start($1) }
+        case .stopTunnel:    return try await control(command, arguments) { try await $0.stop($1) }
+        case .restartTunnel: return try await control(command, arguments) { try await $0.restart($1) }
+        }
+    }
+
+    private var canControl: Bool { settings?.access == .control }
+
+    private func control(_ command: MCPCommand, _ arguments: MCPArguments,
+                         _ act: (TunnelPilot, TunnelSnapshot) async throws -> CommandAnswer) async throws -> CommandAnswer {
+        guard canControl else { throw ControlRefusal.notAllowed(command) }
+        let designation = try arguments.onlyTunnel
+        if let underway { throw ControlRefusal.busy(underway.command, tunnel: underway.tunnel) }
+        underway = (command, designation)
+        defer { underway = nil }
+        let tunnel = try await find(designation)
+        do {
+            return log(command, tunnel, try await act(TunnelPilot(tunnels: tunnels, patience: patience), tunnel))
+        } catch {
+            return log(command, tunnel, Self.failure(error))
         }
     }
 
     /// Never what is answered.
-    private func log(_ command: MCPCommand, _ tunnel: TunnelSnapshot, _ result: String) {
-        logger.notice("\(command.rawValue, privacy: .public) « \(tunnel.status.name, privacy: .public) » : \(result, privacy: .public).")
+    private func log(_ command: MCPCommand, _ tunnel: TunnelSnapshot, _ answer: CommandAnswer) -> CommandAnswer {
+        logger.notice("\(command.rawValue, privacy: .public) « \(tunnel.status.name, privacy: .public) » : \(answer.result, privacy: .public).")
+        return answer
     }
 
-    private func find(_ arguments: MCPArguments) async throws -> TunnelSnapshot {
-        let designation = try arguments.tunnel
-        return try TunnelLookup.find(designation, in: await tunnels.overview())
-    }
-
-    /// The probe decides; the state, read again after it, explains.
-    private func diagnose(_ tunnel: TunnelSnapshot) async -> TunnelDiagnosis {
-        guard let address = tunnel.localAddress, tunnel.status.phase == .up || tunnel.status.phase == .starting else {
-            return TunnelDiagnosis(of: tunnel)
-        }
-        let seen = await PortProbe.run(address, tunnel.status.localPort)
-        // ssh has hung up: its supervisor reads why, or learns that it ended,
-        // a moment later.
-        try? await Task.sleep(for: .milliseconds(200))
-        let after = await tunnels.overview().tunnels.first { $0.status.id == tunnel.status.id } ?? tunnel
-        let refused = after.status.forwardErrors.map { $0 > tunnel.status.forwardErrors ?? 0 }
-        return TunnelDiagnosis(of: after, seen: seen, refused: refused)
+    private func find(_ designation: String) async throws -> TunnelSnapshot {
+        try TunnelLookup.find(designation, in: await tunnels.overview())
     }
 }

@@ -89,10 +89,14 @@ final class SystemTunnelsModel {
     /// The latest lines ssh wrote for a tunnel, which the daemon only gives to
     /// an admin.
     func logLines(for id: UUID, last count: Int) async throws -> [String] {
-        // An older daemon does not know the call and would hang up on it. No
-        // status: it may be starting again on the new version.
-        guard status != nil, isDaemonUpToDate else { throw DaemonClientError.outdated }
+        try requireUpToDateDaemon()
         return try await connection().tunnelLogs(id: id, lines: count)
+    }
+
+    /// An older daemon does not know the calls made for assistants, and would
+    /// hang up on them. No status: it may be starting again on the new version.
+    private func requireUpToDateDaemon() throws {
+        guard status != nil, isDaemonUpToDate else { throw DaemonClientError.outdated }
     }
 
     // MARK: - Actions (admins, through the daemon's own checks)
@@ -107,6 +111,12 @@ final class SystemTunnelsModel {
 
     func setEnabled(id: UUID, _ enabled: Bool) async throws {
         try await run { try await $0.setEnabled(id: id, enabled) }
+    }
+
+    /// Relaunches an enabled tunnel, its configuration left as it is.
+    func restart(id: UUID) async throws {
+        try requireUpToDateDaemon()
+        try await run { try await $0.restartTunnel(id: id) }
     }
 
     func generateKey(name: String) async throws -> ManagedKey {

@@ -1,6 +1,7 @@
 import Foundation
 import SkluzCore
 import Testing
+import os
 @testable import SkluzMCP
 
 /// Every line of « Réponses du serveur » in `docs/PLAN_MCP.md`.
@@ -98,6 +99,40 @@ struct MCPServerTests {
         #expect(DaemonAPI.maxLogLines == 200)
     }
 
+    /// Three more once the user allows them, the first ones unchanged. Their
+    /// hints make TyKaoz ask before each call.
+    @Test func theControlDefinitionsAreFrozen() async throws {
+        let reading = try #require(try await answer(request("tools/list")).body["result"] as? [String: Any])
+        let (server, token) = await serve(tunnels, .control)
+        let response = await server.respond(to: request("tools/list", headers: ["authorization": "Bearer \(token)"]))
+        let body = try #require(try JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+        let tools = try #require((body["result"] as? [String: Any])?["tools"] as? [Any])
+        #expect(try Self.text(Array(tools.prefix(3))) == Self.text(reading["tools"]))
+        let schema = #"""
+            "inputSchema":{"additionalProperties":false,"properties":{"tunnel":{"description":"Nom du tunnel, tel \#
+            qu'affiché par list_tunnels.","type":"string"}},"required":["tunnel"],"type":"object"}
+            """#
+        let expected = #"""
+            [{"annotations":{"destructiveHint":false,"idempotentHint":true,"openWorldHint":false,"readOnlyHint":false},\#
+            "description":"Démarre un tunnel arrêté et attend qu'il soit établi, 15 secondes au plus. Un tunnel Système \#
+            est activé durablement : il redémarrera avec le Mac.",\#(schema),"name":"start_tunnel","title":"Démarrer un \#
+            tunnel"},{"annotations":{"destructiveHint":true,"idempotentHint":true,"openWorldHint":false,"readOnlyHint":\#
+            false},"description":"Arrête un tunnel et coupe les connexions qui l'empruntent. Un tunnel Système est \#
+            désactivé durablement, même après un redémarrage du Mac. Si le modèle de cette conversation passe par ce \#
+            tunnel, elle s'interrompt. Pour réparer un tunnel, utiliser restart_tunnel.",\#(schema),"name":"stop_tunnel",\#
+            "title":"Arrêter un tunnel"},{"annotations":{"destructiveHint":true,"idempotentHint":false,"openWorldHint":\#
+            false,"readOnlyHint":false},"description":"Relance un tunnel en une seule opération et attend qu'il soit \#
+            rétabli, 20 secondes au plus. Les connexions en cours sont coupées. C'est la commande pour réparer un \#
+            tunnel : jamais stop_tunnel suivi de start_tunnel.",\#(schema),"name":"restart_tunnel","title":"Relancer un \#
+            tunnel"}]
+            """#
+        #expect(try Self.text(Array(tools.dropFirst(3))) == expected)
+        // The time they promise is the time it takes.
+        let patience = TunnelPilot.Patience()
+        #expect(expected.contains("soit établi, \(patience.start.components.seconds) secondes au plus"))
+        #expect(expected.contains("soit rétabli, \(patience.restart.components.seconds) secondes au plus"))
+    }
+
     @Test func aCallAnswersWithText() async throws {
         let (status, body) = try await answer(request("tools/call", params: ["name": "list_tunnels", "arguments": ["a": 1]]))
         #expect(status == 200)
@@ -110,11 +145,25 @@ struct MCPServerTests {
         #expect(await tunnels.reads == 1)
     }
 
-    /// What a command answers, by a server whose tunnels are given.
-    private func call(_ name: String, _ arguments: Any?, of tunnels: FakeTunnels) async throws -> (text: String, isError: Bool) {
-        let server = MCPServer(version: "1.2.0", tunnels: tunnels)
-        let (settings, token) = MCPSettings.create()
+    /// A server whose tunnels are given, and its token.
+    private func serve(_ tunnels: FakeTunnels, _ access: MCPSettings.Access) async -> (MCPServer, token: String) {
+        let server = MCPServer(version: "1.2.0", tunnels: tunnels,
+                               patience: .init(start: .seconds(1), restart: .seconds(1), unseen: .seconds(1)))
+        var (settings, token) = MCPSettings.create()
+        settings.access = access
         await server.apply(settings)
+        return (server, token)
+    }
+
+    private func call(_ name: String, _ arguments: Any?, of tunnels: FakeTunnels,
+                      _ access: MCPSettings.Access = .read) async throws -> (text: String, isError: Bool) {
+        try await call(name, arguments, on: await serve(tunnels, access))
+    }
+
+    /// What a command answers.
+    private func call(_ name: String, _ arguments: Any?,
+                      on served: (MCPServer, token: String)) async throws -> (text: String, isError: Bool) {
+        let (server, token) = served
         var params: [String: Any] = ["name": name]
         params["arguments"] = arguments
         let response = await server.respond(to: request("tools/call", params: params,
@@ -152,7 +201,7 @@ struct MCPServerTests {
         // ssh ended while its port was tried.
         let ended = FakeTunnels([Fixture.tunnel("VLLM", id: id, localPort: refuses.port)],
                                 then: [Fixture.tunnel("VLLM", id: id, phase: .reconnecting, error: "Broken pipe", attempt: 1)])
-        #expect(try await call("check_tunnel", ["tunnel": "VLLM"], of: ended).text.contains("tentative 1. Dernière erreur : Broken pipe."))
+        #expect(try await call("check_tunnel", ["tunnel": "VLLM"], of: ended).text.contains("tentative 1. Dernière erreur :\n> Broken pipe\n"))
     }
 
     /// Nothing to try: the state says it all, at once.
@@ -198,6 +247,116 @@ struct MCPServerTests {
         let shared = FakeTunnels([Fixture.tunnel("VLLM"), Fixture.tunnel("VLLM", mode: .session)])
         let (text, isError) = try await call("check_tunnel", ["tunnel": "VLLM"], of: shared)
         #expect(text.hasPrefix("Plusieurs tunnels s'appellent « VLLM ».") && isError)
+    }
+
+    /// ssh takes its port during the probe: whoever answered was not the tunnel.
+    @Test func aTunnelThatOpensMeanwhileIsProbedAgain() async throws {
+        let visits = OSAllocatedUnfairLock(initialState: 0)
+        let server = try #require(LocalServer { client in
+            let isFirst = visits.withLock { count in
+                count += 1
+                return count == 1
+            }
+            if isFirst { LocalServer.say("SSH-2.0\r\n", to: client) }
+        })
+        let id = UUID()
+        let tunnels = FakeTunnels([Fixture.tunnel("VLLM", id: id, localPort: server.port, listening: false)],
+                                  then: [Fixture.tunnel("VLLM", id: id, localPort: server.port, listening: true)])
+        #expect(try await call("check_tunnel", ["tunnel": "VLLM"], of: tunnels).text
+            .hasPrefix("VLLM : en panne. Le tunnel est établi, mais ne mène à rien. "))
+        #expect(visits.withLock { $0 } == 2)
+    }
+
+    // MARK: - Control
+
+    /// Nobody holds it: a command would otherwise stop there.
+    private func freePort() throws -> Int {
+        Int(try #require(Listener.anywhere()).releasedPort)
+    }
+
+    /// Not listed, and called all the same: nothing is read nor done.
+    @Test func controlHasToBeAllowed() async throws {
+        let tunnels = FakeTunnels([Fixture.tunnel("VLLM")])
+        let served = await serve(tunnels, .read)
+        for command in ["start_tunnel", "stop_tunnel", "restart_tunnel"] {
+            #expect(try await call(command, ["tunnel": "VLLM"], on: served)
+                    == ("\(command) n'est pas permis : Skluz n'accorde que la lecture. L'utilisateur peut autoriser le pilotage "
+                        + "dans les Préférences de Skluz, section « Assistants (MCP) », avec « Lecture et pilotage ».", true))
+        }
+        #expect(await tunnels.reads == 0)
+        // Allowed, then withdrawn: from the next request on.
+        var (settings, token) = MCPSettings.create()
+        for access in [MCPSettings.Access.control, .read] {
+            settings.access = access
+            await served.0.apply(settings)
+            let answer = try await call("restart_tunnel", ["tunnel": "VNC"], on: (served.0, token))
+            #expect(answer.text.hasPrefix(access == .control ? "Aucun tunnel ne s'appelle « VNC »." : "restart_tunnel n'est pas permis"))
+        }
+        #expect(await tunnels.actions.isEmpty)
+    }
+
+    @Test(arguments: [("start_tunnel", "start VLLM", "VLLM lancé. Résultat après 1 s : en panne."),
+                      ("stop_tunnel", "stop VLLM", "VLLM arrêté. Arrêt durable :"),
+                      ("restart_tunnel", "restart VLLM", "VLLM relancé. Résultat après 1 s : en panne.")])
+    func eachCommandDoesWhatItSays(command: String, action: String, text: String) async throws {
+        let before = Fixture.tunnel("VLLM", localPort: try freePort(), phase: .reconnecting, error: "Connection refused")
+        let after = command == "stop_tunnel" ? Fixture.tunnel("VLLM", id: before.status.id, enabled: false, phase: .stopped) : before
+        let tunnels = FakeTunnels([before], afterwards: .success([[after]]))
+        let answer = try await call(command, ["tunnel": "vllm"], of: tunnels, .control)
+        #expect(answer.text.hasPrefix(text) && answer.isError == (command != "stop_tunnel"), "\(answer)")
+        #expect(await tunnels.actions == [action])
+    }
+
+    @Test func aControlCommandThatFailsSaysWhy() async throws {
+        let refusal = "Modification réservée aux administrateurs de ce Mac."
+        let tunnels = FakeTunnels([Fixture.tunnel("VLLM")], afterwards: .failure(.refused(refusal)))
+        for command in ["stop_tunnel", "restart_tunnel"] {
+            #expect(try await call(command, ["tunnel": "VLLM"], of: tunnels, .control) == (refusal, true))
+        }
+        for arguments in [nil, [String: Any](), ["tunnel": 3]] as [Any?] {
+            #expect(try await call("restart_tunnel", arguments, of: tunnels, .control)
+                    == ("Argument « tunnel » manquant : donner le nom d'un tunnel, tel qu'affiché par list_tunnels.", true))
+        }
+        // The user approved a card that shows it: ignored, it would be believed done.
+        for arguments in [["tunnel": "VLLM", "port": 9000], ["tunnel": "VLLM", "port": false, "zone": ""], ["port": "VLLM"]] as [[String: Any]] {
+            #expect(try await call("restart_tunnel", arguments, of: tunnels, .control)
+                    == ("Argument « port » inconnu : cette commande n'attend que « tunnel ».", true))
+        }
+        #expect(try await call("restart_tunnel", ["tunnel": "vnc"], of: tunnels, .control)
+                == ("Aucun tunnel ne s'appelle « vnc ». Tunnels existants : VLLM.", true))
+        #expect(try await call("stop_tunnel", ["tunnel": "VLLM", "port": NSNull()], of: tunnels, .control) == (refusal, true))
+        #expect(await tunnels.actions == ["stop VLLM", "restart VLLM", "stop VLLM"])
+    }
+
+    /// While one of them waits for its tunnel, another is refused, whichever it
+    /// is; reading goes on. Then its place is free, even after a failure.
+    @Test func aSingleControlCommandAtATime() async throws {
+        let tunnels = FakeTunnels([Fixture.tunnel("VLLM", localPort: try freePort(), phase: .reconnecting),
+                                   Fixture.tunnel("VNC", localPort: try freePort(), phase: .stopped)])
+        let served = await serve(tunnels, .control)
+        async let first = call("restart_tunnel", ["tunnel": "vllm"], on: served)
+        for _ in 0..<400 where await tunnels.actions.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        for command in ["start_tunnel", "stop_tunnel", "restart_tunnel"] {
+            for name in ["VLLM", "VNC"] {
+                #expect(try await call(command, ["tunnel": name], on: served)
+                        == ("Une seule commande de pilotage à la fois : restart_tunnel sur « vllm » n'a pas encore répondu. "
+                            + "Recommencer ensuite.", true))
+            }
+        }
+        #expect(try await !call("list_tunnels", nil, on: served).isError)
+        #expect(await tunnels.actions == ["restart VLLM"])
+        #expect(try await first.isError)
+        #expect(try await call("restart_tunnel", ["tunnel": "inconnu"], on: served).text.hasPrefix("Aucun tunnel"))
+        _ = try await call("restart_tunnel", ["tunnel": "VLLM"], on: served)
+        #expect(await tunnels.actions == ["restart VLLM", "restart VLLM"])
+    }
+
+    /// The remedies name what the assistant can do, or else the app.
+    @Test func theRemediesFollowTheAccess() async throws {
+        let tunnels = FakeTunnels([Fixture.tunnel("VLLM", enabled: false, phase: .stopped)])
+        #expect(try await call("check_tunnel", ["tunnel": "VLLM"], of: tunnels).text.hasSuffix("À faire : l'activer dans Skluz."))
+        #expect(try await call("check_tunnel", ["tunnel": "VLLM"], of: tunnels, .control).text
+            .hasSuffix("À faire : l'activer avec start_tunnel."))
     }
 
     @Test func aCallIsReported() async throws {

@@ -222,11 +222,11 @@ struct MenuBarPopoverView: View {
     }
 
     private func toggle(tunnel: TunnelConfig, state: TunnelState) {
-        switch state {
-        case .running, .starting, .reconnecting:
-            viewModel.stopTunnel(id: tunnel.id)
-        case .stopped, .failed:
-            viewModel.startTunnel(tunnel)
+        Task {
+            switch state {
+            case .running, .starting, .reconnecting: await viewModel.stopTunnel(id: tunnel.id)
+            case .stopped, .failed:                  await viewModel.startTunnel(id: tunnel.id)
+            }
         }
     }
 

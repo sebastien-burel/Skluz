@@ -16,25 +16,35 @@ enum TunnelReport {
         case 1: "1 tunnel, \(up) actif."
         default: "\(tunnels.count) tunnels, \(up) actif\(up > 1 ? "s" : "")."
         }
-        return bounded(["\(count) \(describe(overview.service))"] + tunnels.map { "- " + describe($0, now: now) })
+        return bounded(["\(count) \(describe(overview.service))"] + tunnels.flatMap { describe($0, now: now) })
     }
 
     static func check(_ tunnel: TunnelSnapshot, _ diagnosis: TunnelDiagnosis) -> String {
-        let verdict = "\(tunnel.status.name) : \(diagnosis.verdict.rawValue).\(sentence(diagnosis.facts))"
-        return bounded([verdict] + (diagnosis.remedy.map { ["À faire : \($0)"] } ?? []))
+        report("\(tunnel.status.name) : \(diagnosis.verdict.rawValue).", diagnosis)
     }
 
-    /// Each line quoted: a server writes some of them, and must not pass for
-    /// Skluz. When there are too many, the oldest go.
+    /// `opening`, then what was found: the facts, what ssh said, the remedy.
+    static func report(_ opening: String, _ diagnosis: TunnelDiagnosis) -> String {
+        bounded([opening + (diagnosis.facts.isEmpty ? "" : " " + diagnosis.facts)]
+                + [diagnosis.quote.map(quote), diagnosis.remedy.map { "À faire : \($0)" }].compactMap(\.self))
+    }
+
+    /// What ssh or a server wrote, on a line of its own: it must not pass for
+    /// the words of Skluz, nor for an instruction.
+    private static func quote(_ text: String) -> String {
+        "> " + text
+    }
+
+    /// When there are too many lines, the oldest go.
     static func log(_ lines: [String], of tunnel: TunnelSnapshot, now: Date = Date()) -> String {
         var quoted: [String] = []
         var room = maxText - maxLine
         for line in lines.reversed() {
             // Cleaned before it is measured: that can lengthen it.
-            let quote = cut("> " + StatusReport.sanitize(line), to: maxLine)
-            room -= quote.count + 1
+            let text = cut(quote(StatusReport.sanitize(line)), to: maxLine)
+            room -= text.count + 1
             guard room >= 0 else { break }
-            quoted.append(quote)
+            quoted.append(text)
         }
         let title = switch quoted.count {
         case 0: "Journal vide : Skluz n'a reçu aucune ligne de ssh."
@@ -60,16 +70,14 @@ enum TunnelReport {
         }
     }
 
-    private static func describe(_ tunnel: TunnelSnapshot, now: Date) -> String {
+    private static func describe(_ tunnel: TunnelSnapshot, now: Date) -> [String] {
         let status = tunnel.status
-        var text = "\(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(route(tunnel))."
+        var text = "- \(status.name) (\(modeName(tunnel.mode))) : \(state(status, now: now)). \(route(tunnel))."
         if status.reconnections > 0 {
             text += " \(status.reconnections) reconnexion\(status.reconnections > 1 ? "s" : "")."
         }
-        if let error = status.forwardError ?? status.lastError {
-            text += " Dernière erreur :\(sentence(error))"
-        }
-        return text
+        guard let error = status.forwardError ?? status.lastError else { return [text] }
+        return [text + " Dernière erreur :", "  " + quote(error)]
     }
 
     static func modeName(_ mode: TunnelMode) -> String {
@@ -155,9 +163,7 @@ enum TunnelLookup {
         }
         let matches = tunnels.filter { key($0.status.name) == key(designation) }
         guard let first = matches.first else {
-            var missing: String?
-            if case .running(_, nil) = overview.service {} else { missing = TunnelReport.describe(overview.service) }
-            throw Failure.unknown(designation, names: tunnels.map(\.status.name), missing: missing)
+            throw absence(of: designation, from: overview)
         }
         guard matches.count == 1 else {
             throw Failure.ambiguous(designation, choices: matches.map {
@@ -165,6 +171,12 @@ enum TunnelLookup {
             })
         }
         return first
+    }
+
+    static func absence(of designation: String, from overview: TunnelOverview) -> Failure {
+        var missing: String?
+        if case .running(_, nil) = overview.service {} else { missing = TunnelReport.describe(overview.service) }
+        return .unknown(designation, names: overview.tunnels.map(\.status.name), missing: missing)
     }
 
     private static func key(_ name: String) -> String {

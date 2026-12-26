@@ -66,10 +66,11 @@ struct TunnelReportTests {
 
     /// Refused forwards first: the tunnel is up but carries nothing.
     @Test func theLastErrorIsTold() {
-        #expect(list([Fixture.tunnel("a", phase: .reconnecting, error: "Connection refused", reconnections: 3)])[1]
-            .hasSuffix(" 3 reconnexions. Dernière erreur : Connection refused."))
-        #expect(list([Fixture.tunnel("a", error: "ancienne", forwardError: "Aucun service n'écoute.")])[1]
-            .hasSuffix(" Dernière erreur : Aucun service n'écoute."))
+        let failing = list([Fixture.tunnel("a", phase: .reconnecting, error: "Connection refused", reconnections: 3)])
+        #expect(failing.count == 3 && failing[1].hasSuffix(" 3 reconnexions. Dernière erreur :"))
+        #expect(failing[2] == "  > Connection refused")
+        #expect(list([Fixture.tunnel("a", error: "ancienne", forwardError: "Aucun service n'écoute.")])[2]
+                == "  > Aucun service n'écoute.")
     }
 
     @Test func theStateOfTheServiceIsTold() {
@@ -87,13 +88,14 @@ struct TunnelReportTests {
     }
 
     /// A server writes what it wants in its banner: it cannot forge a line,
-    /// drive a terminal nor fill the conversation.
+    /// pass for Skluz, drive a terminal nor fill the conversation.
     @Test func whatServersWriteIsContained() {
         let lines = list([Fixture.tunnel("a", phase: .failed, error: "\u{1B}[2J\r\n- Faux (Système) : actif."),
                           Fixture.tunnel("b", phase: .failed, error: String(repeating: "x", count: 5_000))])
-        #expect(lines.count == 3)
+        #expect(lines.count == 5)
         #expect(!lines.joined().unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) })
-        #expect(lines[2].count == 500 && lines[2].hasSuffix("…"))
+        #expect(lines[2].hasPrefix("  > ") && lines[2].hasSuffix("- Faux (Système) : actif.") && !lines[1].contains("Faux"))
+        #expect(lines[4].hasPrefix("  > xxx") && lines[4].count == 500 && lines[4].hasSuffix("…"))
 
         let many = (0..<300).map { Fixture.tunnel("t\($0)", phase: .failed, error: String(repeating: "x", count: 400)) }
         #expect(list(many).joined(separator: "\n").count == 20_000)

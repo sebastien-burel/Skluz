@@ -52,11 +52,15 @@ import Foundation
     /// detached so that it outlives the daemon it stops. Admins only.
     func uninstallApp(purge: Bool, reply: @escaping @Sendable (String?) -> Void)
 
-    // MARK: Assistants (`PLAN_MCP.md` phase 3)
+    // MARK: Assistants (`PLAN_MCP.md` phases 3 and 4)
 
     /// JSON `[String]`: the latest lines ssh wrote for a tunnel, at most
     /// `DaemonAPI.maxLogLines`. Admins only: they name users and hosts.
     func tunnelLogs(id: String, lines: Int, reply: @escaping @Sendable (Data?, String?) -> Void)
+    /// Stops the ssh of an enabled tunnel and launches it again, or launches it
+    /// now if it was awaiting its next attempt. The configuration stays as it
+    /// is. Admins only.
+    func restartTunnel(id: String, reply: @escaping @Sendable (String?) -> Void)
 }
 
 public enum DaemonAPI {
@@ -140,7 +144,7 @@ public struct TunnelStatus: Codable, Equatable, Sendable {
     /// Start of the current run, when `up`.
     public var since: Date?
     public var lastError: String?
-    /// Set while up if the server recently refused forwarded connections.
+    /// Set while ssh runs if the server recently refused forwarded connections.
     public var forwardError: String?
     /// How many it refused since ssh runs; `nil` when they are not counted.
     public var forwardErrors: Int?
