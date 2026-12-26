@@ -1,138 +1,141 @@
-# Piloter les tunnels depuis un assistant (MCP)
+# Controlling tunnels from an assistant (MCP)
 
-Skluz peut répondre à un assistant installé sur ce Mac, comme TyKaoz, par le
-protocole MCP. Le modèle peut alors lister, vérifier et, si vous le permettez,
-démarrer, arrêter et relancer vos tunnels **existants**. Il ne peut ni en
-créer, ni en modifier, ni toucher aux clés.
+English · [Français](MCP.fr.md)
 
-Le serveur vit dans l'app de barre de menus : **Skluz doit être lancé**. Il est
-éteint tant que vous ne l'activez pas, et une mise à jour ne l'active jamais.
-Les choix de conception sont dans [`PLAN_MCP.md`](PLAN_MCP.md).
+Skluz can answer an assistant installed on this Mac, such as TyKaoz, over the
+MCP protocol. The model can then list, check and, if you allow it, start, stop
+and restart your **existing** tunnels. It cannot create or modify any, nor
+touch the keys.
 
-## Activer
+The server lives in the menu bar app: **Skluz must be running**. It stays off
+until you turn it on, and an update never turns it on. The design choices are
+in [`PLAN_MCP.md`](PLAN_MCP.md), in French. The commands and the answers
+given to the assistant are in English, whatever the language of the app.
 
-1. Préférences → **Assistants (MCP)** → « Laisser un assistant consulter les
-   tunnels ».
-2. Copier le **jeton** tout de suite : il n'est affiché qu'une fois.
-3. Choisir l'accès :
-   - **Lecture seule** (par défaut) : lister, vérifier, lire le journal ;
-   - **Lecture et pilotage** : aussi démarrer, arrêter et relancer.
+## Turn it on
 
-Un changement d'accès vaut dès la requête suivante.
+1. Settings → **Assistants (MCP)** → **Let an assistant see the tunnels**.
+2. Copy the **token** right away: it is shown only once.
+3. Choose the access:
+   - **Read only** (the default): list, check, read the log;
+   - **Read and control**: also start, stop and
+     restart.
 
-## Connecter TyKaoz
+A change of access applies from the next request on.
 
-Dans TyKaoz, Réglages → **Connecteurs** → « Ajouter un connecteur » :
+## Connect TyKaoz
 
-| Champ | Valeur |
+In TyKaoz, Settings → **« Connecteurs »** → « Ajouter un connecteur » (Add a
+connector):
+
+| Field | Value |
 |---|---|
-| Nom | `Skluz` |
-| Adresse | `http://127.0.0.1:8820/mcp` |
-| Jeton d'accès | le jeton copié |
+| « Nom » (name) | `Skluz` |
+| « Adresse » (address) | `http://127.0.0.1:8820/mcp` |
+| « Jeton d'accès » (access token) | the token you copied |
 
-Écrire `127.0.0.1`, pas `localhost` : avec `localhost`, un autre programme
-pourrait recevoir le jeton.
+Write `127.0.0.1`, not `localhost`: with `localhost`, another program could
+receive the token.
 
-- Changer l'accès dans Skluz change la liste des commandes. Quand TyKaoz la
-  relit (à son lancement ou avec « Actualiser la liste des outils »), il
-  suspend le connecteur jusqu'à « Accepter les changements ».
-- Le pilotage demande votre accord à chaque appel, sauf si vous choisissez
-  « Toujours pour cet outil ».
-- Chaque commande a son propre interrupteur dans les réglages du connecteur.
+- Changing the access in Skluz changes the list of commands. When TyKaoz reads
+  it again (when it starts, or with « Actualiser la liste des outils », refresh
+  the tool list), it suspends the connector until you click « Accepter les
+  changements » (accept the changes).
+- Control commands ask for your approval on every call, unless you choose
+  « Toujours pour cet outil » (always for this tool).
+- Each command has its own switch in the connector's settings.
 
-## Les commandes
+## Commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `list_tunnels` | Nom, mode, état, port, destination, durée, dernière erreur |
-| `check_tunnel` | Ouvre une connexion dans le tunnel et dit s'il transporte des données |
-| `tunnel_logs` | Dernières lignes écrites par ssh (200 au plus) |
-| `start_tunnel` | Démarre un tunnel arrêté |
-| `stop_tunnel` | Arrête un tunnel |
-| `restart_tunnel` | Relance un tunnel en marche, en échec ou en reconnexion ; refuse un tunnel arrêté |
+| `list_tunnels` | Name, mode, state, port, destination, uptime, last error |
+| `check_tunnel` | Opens a connection through the tunnel and tells whether it carries data |
+| `tunnel_logs` | Latest lines written by ssh (200 at most) |
+| `start_tunnel` | Starts a stopped tunnel |
+| `stop_tunnel` | Stops a tunnel |
+| `restart_tunnel` | Restarts a tunnel that is running, failed or reconnecting; refuses a stopped one |
 
-Pour un tunnel **Système**, démarrer et arrêter sont durables : l'état demandé
-survit au redémarrage du Mac. Le pilotage de ces tunnels, comme la lecture de
-leur journal, demande un compte administrateur.
+For a **System** tunnel, starting and stopping are lasting: the state you asked
+for survives a reboot. Controlling these tunnels, and reading their log, takes
+an administrator account.
 
-## Ce que voit le modèle
+## What the model sees
 
-Noms, états, ports, serveurs et destinations des tunnels. Jamais la clé,
-l'utilisateur ni les options ssh, **sauf si ssh les écrit lui-même** dans une
-erreur ou dans son journal. Avec un modèle en ligne, ces réponses partent chez
-son fournisseur.
+The names, states, ports, servers and destinations of the tunnels. Never the
+key, the user or the ssh options, **unless ssh itself writes them** in an error
+or in its log. With an online model, these answers go to its provider.
 
-Une partie du journal vient du serveur distant. Skluz la cite après « > », la
-nettoie et la limite, mais elle reste du texte écrit par un tiers.
+Part of the log comes from the remote server. Skluz quotes it after ">", cleans
+it and limits its length, but it remains text written by a third party.
 
-## Révoquer ou remplacer le jeton
+## Revoke or replace the token
 
-Préférences → Assistants (MCP) → **Régénérer…** : l'ancien jeton est refusé
-aussitôt. Dans TyKaoz, retirer le connecteur puis l'ajouter de nouveau avec le
-nouveau jeton ; les accords « Toujours » sont à redonner.
+Settings → Assistants (MCP) → **Regenerate…**: the old token
+is refused at once. In TyKaoz, remove the connector, then add it again with the
+new token; "always" approvals have to be given again.
 
-Pour tout couper, désactiver « Laisser un assistant consulter les tunnels ».
+To cut off all access, turn off **Let an assistant see the tunnels**.
 
-Skluz ne garde que l'empreinte du jeton, dans
-`~/Library/Application Support/Skluz/mcp.json`. Un jeton perdu ne se retrouve
-pas : il faut en générer un autre.
+Skluz keeps only the fingerprint of the token, in
+`~/Library/Application Support/Skluz/mcp.json`. A lost token cannot be
+recovered: generate another one.
 
-**Port déjà pris.** Si le menu affiche « Le port 8820 est déjà pris par un
-autre programme », ce programme a pu recevoir le jeton. Le trouver avec
-`lsof`, l'arrêter, puis **régénérer le jeton**. Se contenter de « Réessayer »
-garderait l'ancien.
+**Port already taken.** If the menu shows "Port 8820 is already taken by another
+program", that program may have received the token. Find it with `lsof`, stop it, then **regenerate
+the token**. Clicking **Try Again** alone would keep the old one.
 
-**Changer de port.** Quitter Skluz, modifier `port` dans `mcp.json` (rester
-sous 49152), relancer Skluz, puis ajouter de nouveau le connecteur dans TyKaoz.
+**Change the port.** Quit Skluz, edit `port` in `mcp.json` (stay below 49152),
+start Skluz again, then add the connector again in TyKaoz.
 
-## Depuis un autre Mac
+## From another Mac
 
-Skluz n'écoute que sur ce Mac, et aucun réglage ne change cela. Pour y accéder
-d'ailleurs, passer par un tunnel SSH ouvert **depuis l'autre Mac** :
+Skluz listens on this Mac only, and no setting changes that. To reach it from
+elsewhere, use an SSH tunnel opened **from the other Mac**:
 
 ```sh
-ssh -N -L 127.0.0.1:8821:127.0.0.1:8820 utilisateur@mac-de-skluz
+ssh -N -L 127.0.0.1:8821:127.0.0.1:8820 user@mac-running-skluz
 ```
 
-L'adresse à donner à TyKaoz, sur l'autre Mac, est alors
-`http://127.0.0.1:8821/mcp`. Le port 8821 évite le conflit si Skluz y tourne
-aussi. Skluz doit être lancé sur le premier Mac, donc avec une session ouverte.
+The address to give TyKaoz on the other Mac is then
+`http://127.0.0.1:8821/mcp`. Port 8821 avoids a conflict if Skluz runs there
+too. Skluz must be running on the first Mac, so someone must be logged in there.
 
-## Diagnostic
+## Troubleshooting
 
 ```sh
-# Qui écoute sur le port ? Skluz attendu, sur 127.0.0.1 seulement
+# Who listens on the port? Expected: Skluz, on 127.0.0.1 only
 lsof -nP -iTCP:8820 -sTCP:LISTEN
 
-# Sans jeton : 401 attendu
+# Without a token: 401 expected
 curl -s -o /dev/null -w '%{http_code}\n' --noproxy '*' http://127.0.0.1:8820/mcp
 
-# Appels reçus : commande, tunnel, résultat (ni jeton, ni réponses)
+# Calls received: command, tunnel, result (neither the token nor the answers)
 /usr/bin/log show --last 1h --info \
   --predicate 'subsystem == "net.haruni.skluz" AND category == "mcp"'
 ```
 
-Un appel complet, sans laisser le jeton dans l'historique du shell ni dans la
-liste des processus :
+A complete call, leaving the token neither in the shell history nor in the
+process list:
 
 ```sh
-read -rs JETON      # coller le jeton, puis Entrée
-printf 'Authorization: Bearer %s' "$JETON" |
+read -rs TOKEN      # paste the token, then press Return
+printf 'Authorization: Bearer %s' "$TOKEN" |
 curl -s --noproxy '*' http://127.0.0.1:8820/mcp -H @- \
   -H 'Content-Type: application/json' -H 'MCP-Protocol-Version: 2026-07-28' \
   -H 'Mcp-Method: tools/call' -H 'Mcp-Name: list_tunnels' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tunnels","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
-unset JETON
+unset TOKEN
 ```
 
-| Symptôme | Cause et remède |
+| Symptom | Cause and remedy |
 |---|---|
-| Connexion refusée | Skluz n'est pas lancé, ou l'accès est désactivé. |
-| 401 | Jeton absent, faux ou remplacé depuis. |
-| 403 | Requête d'une page web, ou adresse autre que `127.0.0.1` ou `localhost`. |
-| 400 | Client d'une révision MCP plus ancienne : Skluz parle la 2026-07-28. |
-| « n'est pas permis : Skluz n'accorde que la lecture » | Choisir « Lecture et pilotage » dans les Préférences. |
-| « Une seule commande de pilotage à la fois » | Attendre la réponse de la précédente. Si cela dure plus d'une minute, relancer Skluz. |
-| « Le service système n'a pas encore la version de l'app » | Mise à jour en cours : réessayer. Sinon, voir [`SKLUZD.md`](SKLUZD.md). |
-| « mcp.json est illisible » | L'accès reste fermé ; l'activer de nouveau crée un nouveau jeton. |
-| TyKaoz suspend le connecteur | La liste des commandes a changé, souvent après un changement d'accès : relire, puis accepter. |
+| Connection refused | Skluz is not running, or the access is off. |
+| 401 | Token missing, wrong, or replaced since. |
+| 403 | Request from a web page, or an address other than `127.0.0.1` or `localhost`. |
+| 400 | Client using an older MCP revision: Skluz speaks 2026-07-28. |
+| "is not allowed: Skluz only grants reading" | Choose **Read and control** in the settings. |
+| "One control command at a time" | Wait for the previous one to answer. If it takes more than a minute, restart Skluz. |
+| "The system service does not run the version of the app yet" | Update in progress: try again. Otherwise, see [`SKLUZD.md`](SKLUZD.md). |
+| "mcp.json is unreadable" | The access stays closed; turning it on again creates a new token. |
+| TyKaoz suspends the connector | The list of commands changed, often after a change of access: review it, then accept. |

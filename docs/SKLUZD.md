@@ -1,67 +1,67 @@
-# skluzd — tunnels Système sans session ouverte
+# skluzd — System tunnels with nobody logged in
 
-`skluzd` est le service système de Skluz. Lancé par launchd en root dès le
-démarrage du Mac (après le déverrouillage FileVault, avant toute ouverture de
-session), il ouvre et surveille les tunnels en mode **Système**. L'app de barre
-de menus le pilote via XPC ; la commande `skluz` permet de le consulter en SSH.
-Un assistant peut aussi agir sur ces tunnels, à travers l'app : voir
-[`MCP.md`](MCP.md).
+English · [Français](SKLUZD.fr.md)
 
-Les tunnels en mode **Session** restent gérés par l'app, comme en v1.
+`skluzd` is the system service of Skluz. Started by launchd as root as soon as
+the Mac boots (after FileVault is unlocked, before anyone logs in), it opens and
+watches the tunnels in **System** mode. The menu bar app controls
+it over XPC; the `skluz` command reports on it over SSH. An assistant can also
+act on these tunnels, through the app: see [`MCP.md`](MCP.md).
 
-## Fonctionnement
+Tunnels in **Session** mode are still handled by the app, as in v1.
 
-| Élément | Rôle |
+## How it works
+
+| Item | Role |
 |---|---|
-| `Skluz.app/Contents/MacOS/skluzd` | Le daemon, lancé par launchd (root, `KeepAlive`). |
-| `Skluz.app/Contents/Library/LaunchDaemons/net.haruni.skluzd.plist` | Déclaration launchd, enregistrée par l'app via `SMAppService`. |
-| `Skluz.app/Contents/Helpers/skluz` | CLI de statut, liée depuis `/usr/local/bin/skluz`. |
-| XPC `net.haruni.skluzd.xpc` | Accepte seulement Skluz et `skluz` signés par l'équipe Haruni ; modifications réservées aux administrateurs. |
+| `Skluz.app/Contents/MacOS/skluzd` | The daemon, started by launchd (root, `KeepAlive`). |
+| `Skluz.app/Contents/Library/LaunchDaemons/net.haruni.skluzd.plist` | launchd declaration, registered by the app through `SMAppService`. |
+| `Skluz.app/Contents/Helpers/skluz` | Status command, linked from `/usr/local/bin/skluz`. |
+| XPC `net.haruni.skluzd.xpc` | Accepts only Skluz and `skluz` signed by the Haruni team; changes are reserved to administrators. |
 
-Le daemon ne lance ssh qu'avec une liste blanche d'options (`-F /dev/null`,
-`BatchMode`, `StrictHostKeyChecking=yes`, clé dédiée, écoute sur
-`127.0.0.1`…) : aucune option libre ne peut lui être transmise.
+The daemon runs ssh only with a whitelist of options (`-F /dev/null`,
+`BatchMode`, `StrictHostKeyChecking=yes`, dedicated key, listening on
+`127.0.0.1`…): no free-form option can be passed to it.
 
-Si ses fichiers sont mal protégés (propriétaire autre que root, droits trop
-larges, lien symbolique), il **reste actif mais n'ouvre aucun tunnel**, et
-affiche la commande de correction dans le menu et dans `skluz status`.
+If its files are poorly protected (owner other than root, permissions too wide,
+symbolic link), it **keeps running but opens no tunnel**, and shows the command
+that fixes it in the menu and in `skluz status`.
 
-## Fichiers
+## Files
 
 ```
 /Library/Application Support/Skluz/      root:wheel 755
-├── tunnels.json                          root:wheel 600   tunnels Système
-├── keys/                                 root:wheel 700   clés dédiées (600, .pub 644)
-├── known_hosts                           root:wheel 644   clés d'hôte approuvées
-└── runtime.json                                           PID des ssh, pour les réadopter
+├── tunnels.json                          root:wheel 600   System tunnels
+├── keys/                                 root:wheel 700   dedicated keys (600, .pub 644)
+├── known_hosts                           root:wheel 644   approved host keys
+└── runtime.json                                           PIDs of the ssh processes, to adopt them again
 /usr/local/bin/skluz                      → /Applications/Skluz.app/Contents/Helpers/skluz
 ```
 
-## Prérequis
+## Requirements
 
-- Skluz dans **`/Applications`**, **au nom de root** : launchd retient
-  l'emplacement de l'app, et une app modifiable par l'utilisateur permettrait
-  d'y glisser un autre `skluzd` lancé en root. L'activation est refusée sinon.
-- Un compte **administrateur** pour piloter le service.
-- **Une session graphique, une seule fois**, pour approuver le service dans
-  Réglages Système (sur le Mac mini : une connexion VNC). Ensuite, plus aucune
-  session n'est nécessaire.
-- Pour un démarrage sans session : déverrouillage FileVault par SSH.
+- Skluz in **`/Applications`**, **owned by root**: launchd remembers where the
+  app is, and an app the user can modify would let someone slip in another
+  `skluzd`, run as root. The service refuses to be turned on otherwise.
+- An **administrator** account to control the service.
+- **A graphical session, once**, to approve the service in System Settings (on
+  a Mac mini: a VNC connection). After that, no session is needed.
+- To start with nobody logged in: FileVault unlocked over SSH.
 
-## Installation
+## Install
 
-Avec le paquet **`Skluz-<version>.pkg`** (signé et notarisé) : double-clic
-dans le Finder, ou en SSH :
+With the **`Skluz-<version>.pkg`** package (signed and notarized): double-click
+it in the Finder, or over SSH:
 
 ```sh
 sudo installer -pkg Skluz-<version>.pkg -target /
-open /Applications/Skluz.app        # en session graphique, la première fois
+open /Applications/Skluz.app        # in a graphical session, the first time
 ```
 
-Le paquet installe l'app dans `/Applications`, au nom de root et protégée en
-écriture, comme l'exige le service système : rien d'autre à faire.
+The package installs the app in `/Applications`, owned by root and
+write-protected, as the system service requires: nothing else to do.
 
-<details><summary>Sans le paquet (DMG)</summary>
+<details><summary>Without the package (DMG)</summary>
 
 ```sh
 sudo ditto /Volumes/Skluz/Skluz.app /Applications/Skluz.app
@@ -70,108 +70,115 @@ sudo chmod -R go-w /Applications/Skluz.app
 ```
 </details>
 
-1. Préférences → Service système → **Activer**, puis autoriser Skluz dans
-   Réglages Système → Général → Ouverture et extensions.
-2. **Installer dans /usr/local/bin** pour la commande `skluz`.
-3. Pour chaque tunnel à garder sans session : l'éditer et choisir le mode
-   **Système**, ou passer par « Passer des tunnels en mode Système… ».
-   - **Clé dédiée** : en générer une par tunnel et ajouter la ligne copiée dans
-     `~/.ssh/authorized_keys` du serveur. Elle est restreinte à ce seul tunnel
+1. Settings → System service → **Turn On**, then allow
+   Skluz in System Settings → General → Login Items & Extensions.
+2. **Install in /usr/local/bin** for the `skluz`
+   command.
+3. For each tunnel to keep with nobody logged in: edit it and choose the
+   **System** mode, or use **Move Tunnels to System Mode…**.
+   - **Dedicated key**: generate one per tunnel and add the
+     copied line to `~/.ssh/authorized_keys` on the server. It is restricted to
+     that tunnel alone
      (`restrict,port-forwarding,permitopen="…",command="/bin/false"`).
-   - **Clé d'hôte** : récupérer les empreintes, les comparer à celles du
-     serveur (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), approuver.
+   - **Host key**: fetch the fingerprints, compare them with
+     those of the server
+     (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), approve.
 
-## Mise à jour
+## Update
 
-Installer le nouveau paquet, comme à l'installation — y compris en SSH sur un
-Mac sans session :
+Install the new package, as the first time — over SSH too, on a Mac with nobody
+logged in:
 
 ```sh
 sudo installer -pkg Skluz-<version>.pkg -target /
 ```
 
-Rien à quitter ni à désactiver : le daemon et l'app surveillent leur propre
-binaire. Dès qu'il est remplacé, le daemon quitte **sans couper ses tunnels** ;
-launchd démarre alors le nouveau `skluzd`, qui réadopte les ssh en cours. L'app
-se relance d'elle-même depuis le nouveau bundle. En dernier recours, l'app
-installée demande aussi à un daemon d'une autre version de se relancer.
+Nothing to quit or turn off: the daemon and the app watch their own binary. As
+soon as it is replaced, the daemon exits **without cutting its tunnels**;
+launchd then starts the new `skluzd`, which adopts the running ssh processes.
+The app relaunches itself from the new bundle. As a last resort, the installed
+app also asks a daemon of another version to restart.
 
-Vérifier avec `skluz status` : la première ligne donne la version et le build
-du service.
+Check with `skluz status`: its first line gives the version and build of the
+service.
 
-**Exception** : un daemon antérieur à la build 43 n'a pas cette surveillance.
-Pour passer d'une telle version à une version récente, désactiver le service,
-quitter Skluz, remplacer l'app, la relancer et réactiver le service.
+**Exception**: a daemon older than build 43 does not watch its binary. To move
+from such a version to a recent one, turn the service off, quit Skluz, replace
+the app, start it and turn the service on again.
 
-## Désinstallation
+## Uninstall
 
-Trois façons, qui suppriment le service système, l'app et `/usr/local/bin/skluz`
-en **conservant la configuration système** par défaut (une réinstallation
-retrouve tunnels et clés) :
+There are three ways to remove the system service, the app and
+`/usr/local/bin/skluz`. They **keep the system configuration** by default
+(reinstalling brings tunnels and keys back):
 
-- **Préférences → Désinstallation → Désinstaller Skluz…** : la voie normale
-  en session. Le service système exécute la désinstallation (aucun mot de
-  passe), avec ou sans la configuration.
-- **Paquet « Skluz — Désinstallation » (`Skluz-Uninstall-<version>.pkg`)** :
-  ses pages expliquent qu'ici « Installer » lance la désinstallation ; pour
-  tout effacer, « Personnaliser » → *Effacer aussi la configuration système*.
-- **En SSH** :
+- **Settings → Uninstall → Uninstall Skluz…**:
+  the usual way, when logged in. The system service does the work (no
+  password), with or without the configuration.
+- **The "Skluz — Uninstall" package (`Skluz-Uninstall-<version>.pkg`)**:
+  its pages explain that "Install" here starts the removal; to erase
+  everything, "Customize" → *Also erase the system configuration*.
+- **Over SSH**:
   ```sh
-  sudo skluz uninstall            # demande confirmation ; --yes pour s'en passer
-  sudo skluz uninstall --purge    # efface aussi la configuration système
-  sudo installer -pkg Skluz-Uninstall-<version>.pkg -target /   # sans --purge
+  sudo skluz uninstall            # asks for confirmation; --yes to skip it
+  sudo skluz uninstall --purge    # also erases the system configuration
+  sudo installer -pkg Skluz-Uninstall-<version>.pkg -target /   # without --purge
   ```
-- **Préférences → Service système → Supprimer le service système…** : arrête et
-  désenregistre seulement le service (avec ou sans la configuration), l'app
-  reste installée.
 
-Effacer la configuration supprime les clés dédiées : retirer aussi leurs lignes
-des `authorized_keys` côté serveur. Les tunnels Session de chaque utilisateur
-(`~/Library/Application Support/Skluz`) ne sont jamais touchés.
+To remove the service only, use **Settings → System service →
+Delete System Service…**, with or without
+the configuration: the app stays installed.
 
-Journal : `/Library/Logs/Skluz-uninstall.log` (bouton et paquet). Le bouton,
-la commande et le paquet exécutent le même script, livré dans l'app
-(`Contents/Resources/skluz-uninstall.sh`) ; `skluz uninstall` refuse de le
-lancer si l'app n'appartient pas à root.
+Erasing the configuration deletes the dedicated keys: also remove their lines
+from `authorized_keys` on the servers. The Session tunnels of each user
+(`~/Library/Application Support/Skluz`) are never touched.
 
-## Diagnostic
+Log: `/Library/Logs/Skluz-uninstall.log` (button and package). The button, the
+command and the package run the same script, shipped in the app
+(`Contents/Resources/skluz-uninstall.sh`); `skluz uninstall` refuses to run it
+if the app is not owned by root.
+
+## Troubleshooting
 
 ```sh
-skluz status                 # tableau des tunnels Système
+skluz status                 # table of the System tunnels
 skluz status --json
-skluz check; echo $?         # 0 si tous les tunnels Système activés sont up
+skluz check; echo $?         # 0 if every enabled System tunnel is up
 sudo launchctl print system/net.haruni.skluzd | grep -E 'state|pid'
 /usr/bin/log show --last boot --info --predicate 'subsystem == "net.haruni.skluzd"'
 sudo lsof -nP -iTCP -sTCP:LISTEN | grep ssh
 sudo sfltool dumpbtm | grep -B3 -A8 skluzd
 ```
 
-| Symptôme | Cause et remède |
+`skluz` speaks English or French, like the app. The output of `--json` and the
+log of the service are always in English.
+
+| Symptom | Cause and remedy |
 |---|---|
-| État `hostKeyUnknown` | Clé d'hôte jamais approuvée : éditer le tunnel, étape 2. |
-| État `hostKeyChanged` | La clé du serveur a changé : **ne rien approuver** avant d'avoir compris pourquoi (réinstallation du serveur ou attaque). |
-| `Permission denied (publickey)` | La ligne `authorized_keys` de la clé dédiée manque côté serveur. |
-| Up mais « le serveur refuse la redirection » | `permitopen` de la clé ne correspond pas à l'hôte et au port distants. Si une même clé sert à plusieurs tunnels vers un serveur, sshd n'applique que la **première** ligne de cette clé : une seule ligne avec plusieurs `permitopen` (l'éditeur la propose). |
-| Up mais « aucun service n'écoute » | Rien n'écoute sur le port distant côté serveur. |
-| Bandeau « configuration refusée » | Fichiers mal protégés : exécuter la commande affichée. |
-| Activation : « Operation not permitted » | Voir « Pièges ». |
+| `hostKeyUnknown` state | Host key never approved: edit the tunnel, step 2. |
+| `hostKeyChanged` state | The key of the server has changed: **approve nothing** before you know why (server reinstalled, or an attack). |
+| `Permission denied (publickey)` | The `authorized_keys` line of the dedicated key is missing on the server. |
+| Up, but "the server refuses to forward" | The `permitopen` of the key does not match the remote host and port. If one key serves several tunnels to a server, sshd applies only the **first** line of that key: use a single line with several `permitopen` (the editor offers it). |
+| Up, but "nothing listens" | Nothing listens on the remote port, on the server side. |
+| "configuration refused" banner | Poorly protected files: run the command shown. |
+| Turning on: "Operation not permitted" | See "Known pitfalls". |
 
-## Pièges constatés
+## Known pitfalls
 
-- **App ou daemon tournant depuis un bundle remplacé** : macOS ne relie plus
-  le processus à son bundle (activation refusée : « Operation not permitted »,
-  état « Introuvable dans l'app ») et sa signature n'est plus vérifiable, donc
-  l'XPC est refusé (« Couldn't communicate with a helper application »). Depuis
-  la build 43, les deux se relancent seuls ; sinon, les Préférences proposent
-  **Relancer Skluz**.
-- **Copies parasites dans LaunchServices** (Corbeille, builds Xcode) : même
-  symptôme possible. Les retirer :
+- **App or daemon running from a bundle that was replaced**: macOS no longer
+  links the process to its bundle (turning on is refused: "Operation not
+  permitted", status "Missing from the app") and its
+  signature can no longer be verified, so XPC is refused ("Couldn't communicate
+  with a helper application"). Since build 43, both restart by themselves;
+  otherwise, the settings offer **Relaunch Skluz**.
+- **Stray copies in LaunchServices** (Trash, Xcode builds): may cause the same
+  symptom. Remove them:
   ```sh
   LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   $LSR -dump | awk '/^path:/ {p=$0} /^identifier: +net.haruni.skluz$/ {print p}'
-  $LSR -u "<chemin d'une copie parasite>"
+  $LSR -u "<path of a stray copy>"
   $LSR -f /Applications/Skluz.app
   ```
-- **`log` sous zsh** est une commande interne : écrire `/usr/bin/log`.
-- **`lsof` sans `sudo`** ne montre pas les ssh de root : utiliser `sudo lsof`,
-  ou `skluz status`.
+- **`log` in zsh** is a builtin: write `/usr/bin/log`.
+- **`lsof` without `sudo`** does not show root's ssh processes: use `sudo lsof`,
+  or `skluz status`.
