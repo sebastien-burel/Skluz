@@ -195,6 +195,7 @@ struct MCPControllerTests {
         await mcp.start()
         #expect(mcp.state == .failed("Le port \(other.port) est déjà pris par un autre programme, qui a pu recevoir le "
                                      + "jeton. Libérez-le, puis régénérez le jeton."))
+        #expect(mcp.failure?.hasPrefix("Le port \(other.port) est déjà pris") == true)
         mcp.retry()
         await mcp.change?.value
         guard case .failed = mcp.state else { Issue.record("\(mcp.state)"); return }
@@ -203,7 +204,7 @@ struct MCPControllerTests {
         let port = other.release()
         mcp.retry()
         await mcp.change?.value
-        #expect(mcp.state == .listening(port: port))
+        #expect(mcp.state == .listening(port: port) && mcp.failure == nil)
         #expect(await ask(port, token)?.status == 200)
         await mcp.stop()
     }

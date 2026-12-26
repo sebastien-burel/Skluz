@@ -37,6 +37,10 @@ struct MenuBarPopoverView: View {
                 configProblemBanner(problem)
                 Divider()
             }
+            if let failure = mcp.failure {
+                assistantsBanner(failure)
+                Divider()
+            }
             content
             Divider()
             footer
@@ -128,6 +132,17 @@ struct MenuBarPopoverView: View {
             .font(.caption)
             .foregroundStyle(.red)
             .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+    }
+
+    private func assistantsBanner(_ failure: String) -> some View {
+        Label("Assistants (MCP) : \(failure)", systemImage: "exclamationmark.triangle.fill")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

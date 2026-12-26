@@ -39,6 +39,12 @@ final class MCPController {
 
     var isEnabled: Bool { settings?.isEnabled ?? false }
 
+    /// Why it does not listen though it is on. Also shown in the menu: another
+    /// program on its port may have been sent the token.
+    var failure: String? {
+        if case .failed(let reason) = state { reason } else { nil }
+    }
+
     /// Never `localhost`: it is tried on ::1 first, where another program may
     /// listen and be sent the token.
     var address: String {
