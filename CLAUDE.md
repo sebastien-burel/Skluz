@@ -6,9 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Les **10 phases** de `PLAN_SKLUZ.md` sont implémentées, plus la réadoption des tunnels orphelins (hors plan, décidée avec Sébastien). Le projet est fonctionnel ; la v1.0 est signée, notarisée et validée sur une autre machine (DMG produit par `Tools/release.sh`, cf. `NOTARIZATION.md`).
 
-**`docs/PLAN_SKLUZD.md` réalisé (v1.1.0)** — daemon root `skluzd` (via `SMAppService.daemon`) + CLI `skluz`, pour ouvrir des tunnels « Système » sans session graphique. Les 8 phases sont faites ; test de référence réussi sur le Mac mini (reboot, déverrouillage FileVault en SSH, aucune session : `skluz check` à 0). Décisions D1–D6 dans `docs/AUDIT_SKLUZ.md` §9 ; exploitation dans `docs/SKLUZD.md`. Désactivation et réactivation du service (point 7) validées ; reste la mise à jour sans session sur le Mac mini (point 6), à vérifier à la prochaine version.
+**`docs/PLAN_SKLUZD.md` réalisé (v1.1.0)** — daemon root `skluzd` (via `SMAppService.daemon`) + CLI `skluz`, pour ouvrir des tunnels « Système » sans session graphique. Les 8 phases sont faites ; test de référence réussi sur le Mac mini (reboot, déverrouillage FileVault en SSH, aucune session : `skluz check` à 0). Décisions D1–D6 dans `docs/AUDIT_SKLUZ.md` §9 ; exploitation dans `docs/SKLUZD.md`. Désactivation et réactivation du service (point 7) validées, ainsi que la mise à jour sans session sur le Mac mini (point 6, avec la 1.3.0).
 
 **`docs/PLAN_MCP.md` (v1.2.0)** — serveur MCP local, dans l'app, pour qu'un assistant (TyKaoz) liste, vérifie, démarre, arrête et relance les tunnels existants. Les phases 0 à 5 sont faites, revue de sécurité comprise. Exploitation dans `docs/MCP.md`.
+
+**Dernière version publiée : 1.3.0** (build 73, tag `v1.3.0`, release GitHub) — interface en anglais et en français ; la 1.2.0 n'a pas été publiée.
 
 **Autorité par mode** : `PLAN_SKLUZ.md` fait autorité pour le **mode Session** (l'app de barre de menus, comportement v1) ; `docs/PLAN_SKLUZD.md` fait autorité pour le **mode Système** (daemon, XPC, CLI, clés dédiées) ; `docs/PLAN_MCP.md` fait autorité pour le **serveur MCP**. Si tu détectes une contradiction entre ce CLAUDE.md et un plan, le plan gagne (signale-la à Sébastien). Continuer à valider visuellement chaque changement notable avant de l'enchaîner.
 
