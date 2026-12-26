@@ -41,7 +41,7 @@ Skluz.app/
    - La clé passe par `-o IdentityFile`, **jamais par `-i`** : ssh ignore silencieusement un `-i` vers un fichier absent et se rabat sur les clés par défaut du processus, donc celles de root (vérifié avec `ssh -G`).
 4. Les clés du daemon **n'ont pas de passphrase**, puisque le trousseau de session est verrouillé avant connexion. En compensation, elles sont dédiées aux tunnels et restreintes côté serveur (voir phase 5).
 5. Les ports d'écoute locaux sont liés à `127.0.0.1` par défaut. L'écoute sur une autre interface exige un champ explicite dans la config.
-6. Les appels XPC qui modifient l'état (`upsertTunnel`, `deleteTunnel`, `setEnabled`, `generateKey`, `importKey`, `trustHostKey`) ou qui font agir root sur le réseau (`fetchHostKey`, un seul à la fois) sont réservés aux utilisateurs du groupe `admin` (`effectiveUserIdentifier` de la connexion). La lecture (`version`, `status`, `listTunnels`, `listKeys`) reste ouverte.
+6. Les appels XPC qui modifient l'état (`upsertTunnel`, `deleteTunnel`, `setEnabled`, `generateKey`, `importKey`, `trustHostKey`, `restartTunnel`), qui font agir root sur le réseau (`fetchHostKey`, un seul à la fois) ou qui lisent le journal de ssh (`tunnelLogs`) sont réservés aux utilisateurs du groupe `admin` (`effectiveUserIdentifier` de la connexion). La lecture (`version`, `status`, `listTunnels`, `listKeys`) reste ouverte.
 7. Le daemon refuse tout élément de `/Library/Application Support/Skluz/` qui n'appartient pas à root, a des droits trop larges ou est un lien symbolique (`lstat`).
 
 > **Décisions validées par Sébastien le 2026-10-12** (D1 à D6, détail dans

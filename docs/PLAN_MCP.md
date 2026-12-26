@@ -144,7 +144,7 @@ Le daemon ne fait confiance qu'à l'app signée. Le serveur MCP ouvre cette port
 4. Toute requête portant un en-tête `Origin` est refusée : aucun navigateur n'est un client légitime. `Host` doit désigner la boucle locale, quel que soit le port (un accès par tunnel SSH depuis un autre Mac change le port).
 5. **Six commandes, et rien d'autre.** Sont exclus : créer, modifier ou supprimer un tunnel, changer son mode, générer ou importer une clé, approuver une clé d'hôte, ajouter une option ssh, exposer un port au réseau, gérer le service ou l'installation. Un modèle face à `hostKeyChanged` proposerait d'approuver la nouvelle clé : c'est exactement le cas d'une attaque.
 6. Les définitions des commandes sont des constantes. Aucun nom de tunnel, aucune version n'y entre.
-7. Tout texte venu de ssh est une donnée : caractères de contrôle retirés (`StatusReport.sanitize`), 500 caractères par ligne, 20 000 par réponse. Un serveur distant écrit ce qu'il veut dans sa bannière : ses mots sont toujours cités sur leur propre ligne, après « > », pour ne passer ni pour une phrase de Skluz, ni pour une consigne.
+7. Tout texte venu de ssh est une donnée : caractères de contrôle retirés (`StatusReport.sanitize`), 500 caractères par ligne, 20 000 par réponse, comptés en scalaires Unicode : une seule lettre peut porter des milliers d'accents. Une ligne de ssh est coupée à 1 000 dès son arrivée, dans l'app comme dans le daemon. Un serveur distant écrit ce qu'il veut dans sa bannière : ses mots sont toujours cités sur leur propre ligne, après « > », pour ne passer ni pour une phrase de Skluz, ni pour une consigne.
 8. Limites avant authentification : en-têtes de 16 Ko, corps de 64 Ko, 10 s pour envoyer la requête, 8 connexions simultanées.
 9. Une seule commande de pilotage à la fois. Une seconde est refusée tant que la première n'a pas répondu.
 10. Côté XPC, deux appels s'ajoutent, `tunnelLogs` et `restartTunnel`, réservés au groupe `admin`. La contrainte 6 de `PLAN_SKLUZD.md` est complétée en conséquence.
@@ -313,6 +313,12 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 - Consignes à la racine du dépôt : autorité de ce plan, invariants du serveur MCP, cible `SkluzMCP`. `PLAN_SKLUZD.md` : contrainte 6.
 - Version 1.2.0, `Tools/release.sh`, installation par le paquet.
 
+**Résultat de la revue** (2026-12-26, par lecture du code et essais ciblés) : aucun point élevé ni moyen, trois points faibles, corrigés.
+- La limite de taille comptait les caractères visibles : face à un vrai ssh lancé avec une langue UTF-8, une réponse de 658 « caractères » en contenait 20 658.
+- La longueur des lignes gardées en mémoire n'était pas bornée, y compris dans le daemon.
+- Le port occupé n'était signalé que dans les Préférences ; il l'est aussi dans le menu.
+- Laissé tel quel : si le daemon se bloquait sans s'arrêter, le pilotage resterait occupé jusqu'à sa relance ou celle de l'app. Jamais observé.
+
 **PASS**
 - Aucun point élevé ouvert à l'issue de la revue.
 - Installée par-dessus la 1.1.4, l'app garde ses tunnels, et le serveur MCP est éteint.
@@ -326,7 +332,7 @@ Le choix « Lecture et pilotage » reste grisé jusqu'à la phase 4.
 ## Risques acceptés
 
 - **Un programme malveillant déjà lancé sous le compte de l'utilisateur** peut écrire sa propre empreinte de jeton dans `mcp.json`. Il gagnerait au pire le droit de démarrer, d'arrêter ou de relancer des tunnels existants. Le trousseau fermerait cette porte, mais `PLAN_SKLUZ.md` l'exclut.
-- **Un programme qui occupe le port 8820 avant Skluz** reçoit le jeton envoyé par TyKaoz. Skluz signale alors le port occupé : le libérer, puis régénérer le jeton.
+- **Un programme qui occupe le port 8820 avant Skluz** reçoit le jeton envoyé par TyKaoz. Skluz signale alors le port occupé, dans le menu et dans les Préférences : le libérer, puis régénérer le jeton. Si ce programme libère le port avant le lancement de Skluz, rien ne le révèle.
 - **Les réponses de Skluz partent chez le fournisseur du modèle** quand la conversation utilise un modèle en ligne. Les Préférences le disent.
 - **« Toujours pour cet outil »**, dans TyKaoz, dispense de la carte d'accord. C'est le choix de l'utilisateur, révocable dans les réglages du connecteur.
 

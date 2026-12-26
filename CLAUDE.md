@@ -8,7 +8,9 @@ Les **10 phases** de `PLAN_SKLUZ.md` sont implémentées, plus la réadoption de
 
 **`docs/PLAN_SKLUZD.md` réalisé (v1.1.0)** — daemon root `skluzd` (via `SMAppService.daemon`) + CLI `skluz`, pour ouvrir des tunnels « Système » sans session graphique. Les 8 phases sont faites ; test de référence réussi sur le Mac mini (reboot, déverrouillage FileVault en SSH, aucune session : `skluz check` à 0). Décisions D1–D6 dans `docs/AUDIT_SKLUZ.md` §9 ; exploitation dans `docs/SKLUZD.md`. Désactivation et réactivation du service (point 7) validées ; reste la mise à jour sans session sur le Mac mini (point 6), à vérifier à la prochaine version.
 
-**Autorité par mode** : `PLAN_SKLUZ.md` fait autorité pour le **mode Session** (l'app de barre de menus, comportement v1) ; `docs/PLAN_SKLUZD.md` fait autorité pour le **mode Système** (daemon, XPC, CLI, clés dédiées). Si tu détectes une contradiction entre ce CLAUDE.md et un plan, le plan gagne (signale-la à Sébastien). Continuer à valider visuellement chaque changement notable avant de l'enchaîner.
+**`docs/PLAN_MCP.md` (v1.2.0)** — serveur MCP local, dans l'app, pour qu'un assistant (TyKaoz) liste, vérifie, démarre, arrête et relance les tunnels existants. Les phases 0 à 5 sont faites, revue de sécurité comprise. Exploitation dans `docs/MCP.md`.
+
+**Autorité par mode** : `PLAN_SKLUZ.md` fait autorité pour le **mode Session** (l'app de barre de menus, comportement v1) ; `docs/PLAN_SKLUZD.md` fait autorité pour le **mode Système** (daemon, XPC, CLI, clés dédiées) ; `docs/PLAN_MCP.md` fait autorité pour le **serveur MCP**. Si tu détectes une contradiction entre ce CLAUDE.md et un plan, le plan gagne (signale-la à Sébastien). Continuer à valider visuellement chaque changement notable avant de l'enchaîner.
 
 ## Ce que Skluz est
 
@@ -28,6 +30,8 @@ Le code partagé par l'app, le futur daemon `skluzd` et la CLI vit dans le packa
 - **`TunnelSupervisor`** (actor, ex-`TunnelRunner`) : cycle de vie des `Process` SSH (start/stop/restart, capture stderr → `LogStore`, `RestartPolicy` par mode, réaction réseau via `NetworkMonitor` en mode Système). Ses effets de bord (exécutable ssh, horloge, `sleep`, aléa) passent par `Environment` : `.live` en production, injecté seulement par les tests. Les faux ssh des tests tournent en `/bin/sh <script>` (`leadingArguments`), jamais comme exécutables neufs : macOS peut suspendre indéfiniment à `_dyld_start` un exécutable tout juste écrit.
 
 La CLI (`SkluzCLI/`, cible `SkluzCLI`, produit `skluz`, identifiant `net.haruni.skluz.cli`) : `status`, `status --json`, `check`, `sudo skluz uninstall [--purge]` (exécute `Skluz/skluz-uninstall.sh`, livré dans `Contents/Resources/`, seulement si `InstallationCheck` passe). `Tools/release.sh` produit aussi `Skluz-<version>.pkg` (installation au nom de root, sans relocalisation) et `Skluz-Uninstall-<version>.pkg` (même script, option *purge* décochée par défaut). **Piège de casse** : le volume est insensible à la casse, donc `skluz` et `Skluz` désignent le même dossier ou fichier — d'où `SkluzCLI/` pour les sources, `SkluzCLI` comme nom de cible (dossiers intermédiaires) et `Contents/Helpers/` dans le bundle.
+
+Le serveur MCP (`SkluzMCP`, deuxième cible du package, liée à la **seule app**) : `LoopbackServer` (HTTP sur `127.0.0.1`), `MCPServer` (contrôles puis commandes), `TunnelPilot` (démarrer, arrêter, relancer), `PortProbe` et `TunnelDiagnosis` (`check_tunnel`). Il ne voit les tunnels qu'à travers `TunnelControlling`, réalisé par `AppTunnels` dans `Skluz/App/MCPController.swift`.
 
 L'app (`Skluz/`) garde l'UI, `SSHConfigParser`, `TunnelTester`, `LaunchAtLoginManager` et `DaemonManager` (`SMAppService.daemon`, refuse d'enregistrer hors de `/Applications/Skluz.app`). Le build de l'app embarque `skluzd` dans `Contents/MacOS/` et `LaunchDaemons/net.haruni.skluzd.plist` dans `Contents/Library/LaunchDaemons/` (phases Copy Files) ; `Tools/release.sh` vérifie leur présence et leur signature.
 
@@ -79,13 +83,24 @@ Ces points sont des sources de bugs subtils ou de failles de sécurité — tout
 - XPC : requirement de signature Team `82FW35VV68` **avec les identifiants entre parenthèses**, et en Release **Developer ID exigé** (`DaemonAPI.clientRequirement(developerIDOnly:)`) : un build Apple Development porte `get-task-allow`, n'importe quel processus de l'utilisateur pourrait s'y attacher. Conséquence en développement : l'app Debug ne parle pas au daemon Release installé — tester l'UI avec `Tools/release.sh --skip-notarize` ; appels de mutation et `fetchHostKey` réservés au groupe `admin`.
 - **App installée au nom de root** : launchd ne vérifie que la signature d'équipe de `skluzd` ; un bundle modifiable par l'utilisateur permettrait d'y glisser un autre `skluzd` signé (ancienne version) lancé en root. `DaemonManager` refuse donc l'activation tant que `InstallationCheck` signale un problème (`sudo chown -R root:wheel /Applications/Skluz.app && sudo chmod -R go-w /Applications/Skluz.app`).
 
+### Serveur MCP (`docs/PLAN_MCP.md`)
+
+- **`127.0.0.1` seulement**, éteint par défaut, lecture seule par défaut. Jamais activé par une mise à jour ni par un fichier illisible.
+- **Aucun code du serveur dans `skluzd` ni dans la CLI** : pas de serveur réseau dans le processus root.
+- **Jeton exigé sur toute requête** ; seule son empreinte SHA-256 est gardée. Ni le jeton ni les réponses ne vont dans les journaux. Tout en-tête `Origin` est refusé.
+- **Six commandes, et rien d'autre** : jamais créer, modifier ou supprimer un tunnel, toucher aux clés ni approuver une clé d'hôte.
+- **Définitions des commandes figées** (`MCPCommand`, textes dans le plan) : TyKaoz suspend le connecteur au moindre changement.
+- **Tout texte venu de ssh est une donnée** : nettoyé, borné en scalaires Unicode, cité après « > ». Il passe toujours par `TunnelReport`.
+- **Un succès n'est annoncé qu'après vérification** du tunnel, et `restart_tunnel` refuse un tunnel arrêté.
+- Un appel XPC nouveau n'est jamais fait à un daemon d'une autre version (`requireUpToDateDaemon`).
+
 ## Tests minimaux attendus
 
 Au minimum un test unitaire sur **la construction des arguments SSH** (`SSHCommandBuilder`) : donner un `TunnelConfig`, vérifier le tableau d'args produit. C'est là que les régressions silencieuses se cachent (le tunnel "marche" mais avec les mauvaises options). En mode Système, tester aussi les **rejets** (injection d'options, champs invalides).
 
 ## Commandes courantes
 
-Scheme : `Skluz`. Cibles de test : `SkluzCoreTests` (package, l'essentiel des tests) et `SkluzTests` (app, Swift Testing) ;
+Scheme : `Skluz`. Cibles de test : `SkluzCoreTests` et `SkluzMCPTests` (package, l'essentiel des tests) et `SkluzTests` (app, Swift Testing) ;
 `SkluzUITests` est du boilerplate neutralisé (app menu bar sans fenêtre).
 
 ```sh

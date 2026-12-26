@@ -4,6 +4,8 @@
 démarrage du Mac (après le déverrouillage FileVault, avant toute ouverture de
 session), il ouvre et surveille les tunnels en mode **Système**. L'app de barre
 de menus le pilote via XPC ; la commande `skluz` permet de le consulter en SSH.
+Un assistant peut aussi agir sur ces tunnels, à travers l'app : voir
+[`MCP.md`](MCP.md).
 
 Les tunnels en mode **Session** restent gérés par l'app, comme en v1.
 
