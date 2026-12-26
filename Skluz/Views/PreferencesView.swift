@@ -233,7 +233,9 @@ struct PreferencesView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(minWidth: 420, minHeight: 440)
+        // Fixed: a sheet that widens once open may leave the screen.
+        .frame(width: 500)
+        .frame(minHeight: 440)
         .onAppear { status = LaunchAtLoginManager.status }
         .task {
             // The approval happens in System Settings: keep the status fresh.

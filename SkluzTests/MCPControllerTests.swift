@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import SkluzCore
 import SkluzMCP
+import SwiftUI
 import Testing
 @testable import Skluz
 
@@ -69,6 +70,30 @@ struct MCPControllerTests {
         #expect(await ask(port, token)?.status == 200)
         await mcp.stop()
         #expect(await ask(port, token) == nil)
+    }
+
+    /// macOS keeps the sheet on the screen when it opens, not when it widens.
+    @Test func settingsKeepTheirWidth() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try writeSettings()
+        let mcp = try await controller()
+        let view = NSHostingView(rootView: PreferencesView(system: SystemTunnelsModel(), mcp: mcp))
+        var widths: [CGFloat] = []
+        func measure() async throws {
+            try await Task.sleep(for: .milliseconds(100))
+            view.layoutSubtreeIfNeeded()
+            widths.append(view.fittingSize.width)
+        }
+        try await measure()
+        await mcp.start()
+        mcp.setAccess(.control)
+        await mcp.change?.value
+        try await measure()
+        mcp.renewToken()
+        await mcp.change?.value
+        try await measure()
+        await mcp.stop()
+        #expect(widths == [500, 500, 500])
     }
 
     /// Turned off, nothing listens; turned on again, the token is the same.
@@ -177,7 +202,7 @@ struct MCPControllerTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
         mcp.renewToken()
         await mcp.change?.value
-        #expect(mcp.settingsError?.hasPrefix("Enregistrement impossible") == true)
+        #expect(mcp.settingsError?.hasPrefix(String(localized: "Could not save: \("")")) == true)
         #expect(mcp.newToken == nil)
         #expect(await ask(port, old)?.status == 200)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)

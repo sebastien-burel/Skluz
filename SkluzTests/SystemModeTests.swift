@@ -17,7 +17,7 @@ struct SystemModeDraftTests {
 
     @Test func systemModeNeedsADedicatedKey() {
         let draft = sessionDraft()
-        #expect(draft.validationError == "Choisissez ou générez une clé dédiée.")
+        #expect(draft.validationError == String(localized: "Choose or generate a dedicated key."))
         #expect(draft.build() == nil)
     }
 
@@ -25,7 +25,7 @@ struct SystemModeDraftTests {
         var draft = sessionDraft()
         draft.managedKey = "dgx"
         draft.sshUser = ""
-        #expect(draft.validationError?.contains("utilisateur SSH") == true)
+        #expect(draft.validationError?.contains(BilingualText(french: "utilisateur SSH", english: "SSH user").localized) == true)
     }
 
     /// Switching a Session tunnel to System drops what the daemon refuses.
