@@ -75,7 +75,7 @@ struct TunnelStoreTests {
           "id" : "BEB4BDC3-7A35-4C66-AEBD-1CC0830B0863",
           "identityFile" : "/Users/sb/Library/Application Support/NVIDIA/Sync/config/nvsync.key",
           "localPort" : 8000, "name" : "vLLM", "remoteHost" : "localhost", "remotePort" : 8000,
-          "sshHost" : "dgx.haruni.net", "sshPort" : 2022, "sshUser" : "sb", "type" : "localForward"
+          "sshHost" : "gpu.example.com", "sshPort" : 2022, "sshUser" : "sb", "type" : "localForward"
         },
         {
           "autoRestart" : false, "autoStart" : false, "enabled" : false, "extraArgs" : [ ],
@@ -102,7 +102,7 @@ struct TunnelStoreTests {
             TunnelConfig(
                 id: UUID(uuidString: "BEB4BDC3-7A35-4C66-AEBD-1CC0830B0863")!,
                 name: "vLLM", mode: .session, type: .localForward,
-                host: "dgx.haruni.net", user: "sb", port: 2022,
+                host: "gpu.example.com", user: "sb", port: 2022,
                 keyRef: .path("/Users/sb/Library/Application Support/NVIDIA/Sync/config/nvsync.key"),
                 localPort: 8000, remoteHost: "localhost", remotePort: 8000,
                 extraArgs: ["-v"], autoStart: true, autoRestart: true, enabled: true

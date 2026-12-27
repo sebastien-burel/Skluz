@@ -29,14 +29,14 @@ struct SSHConfigParserTests {
         let config = """
         # un commentaire
         Host dgx
-          HostName=dgx.haruni.net
+          HostName=gpu.example.com
           Port = 2022
           User=sb
         """
 
         let h = SSHConfigParser.parse(text: config).first
         #expect(h?.aliasOrPattern == "dgx")
-        #expect(h?.hostname == "dgx.haruni.net")
+        #expect(h?.hostname == "gpu.example.com")
         #expect(h?.port == 2022)
         #expect(h?.user == "sb")
     }
@@ -88,7 +88,7 @@ struct SSHConfigParserTests {
     @Test func quotedIdentityFileWithSpaces() {
         let config = """
         Host nvidia
-            HostName dgx.haruni.net
+            HostName gpu.example.com
             IdentityFile "/Users/sb/Library/Application Support/NVIDIA/Sync/config/nvsync.key"
         """
         let h = SSHConfigParser.parse(text: config).first

@@ -7,7 +7,7 @@ import Testing
 struct SystemCommandTests {
 
     private func systemTunnel(
-        host: String = "dgx.haruni.net",
+        host: String = "gpu.example.com",
         user: String? = "sb",
         port: Int? = 2022,
         keyRef: KeyRef? = .managed("dgx"),
@@ -40,7 +40,7 @@ struct SystemCommandTests {
             "-o", "IdentityFile=\"/Library/Application Support/Skluz/keys/dgx\"",
             "-p", "2022",
             "-L", "127.0.0.1:8000:localhost:8000",
-            "sb@dgx.haruni.net"
+            "sb@gpu.example.com"
         ])
     }
 

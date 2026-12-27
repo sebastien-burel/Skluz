@@ -145,7 +145,7 @@ struct SystemLayoutTests {
         let paths = makePaths()
         defer { cleanup(paths) }
         try SystemLayout.prepare(paths, ownership: .current)
-        let tunnel = TunnelConfig(name: "vllm", mode: .system, type: .localForward, host: "dgx.haruni.net",
+        let tunnel = TunnelConfig(name: "vllm", mode: .system, type: .localForward, host: "gpu.example.com",
                                   user: "sb", port: 2022, keyRef: .managed("vllm"), localPort: 18000,
                                   remoteHost: "localhost", remotePort: 8000)
 

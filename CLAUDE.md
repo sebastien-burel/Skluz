@@ -126,7 +126,7 @@ sudo "$(xcodebuild -project Skluz.xcodeproj -scheme skluzd -showBuildSettings \
 /usr/bin/log show --last 10m --info --predicate 'subsystem == "net.haruni.skluzd"'
 
 # Tunnel Système de test, en attendant l'UI (phases 4–6)
-sudo Tools/skluzd-dev-setup.sh vllm sb@dgx.haruni.net 2022 18000 localhost 8000
+sudo Tools/skluzd-dev-setup.sh vllm sb@gpu.example.com 2022 18000 localhost 8000
 
 # CLI (embarquée dans Contents/Helpers/skluz, jamais Contents/MacOS : casse)
 "$(xcodebuild -project Skluz.xcodeproj -scheme Skluz -showBuildSettings \

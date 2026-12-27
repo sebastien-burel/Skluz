@@ -10,7 +10,7 @@
 #
 # Usage (skluzd must have run once to create its directory):
 #   sudo Tools/skluzd-dev-setup.sh <name> <user@host> <ssh-port> <local-port> <remote-host> <remote-port>
-#   sudo Tools/skluzd-dev-setup.sh vllm sb@dgx.haruni.net 2022 18000 localhost 8000
+#   sudo Tools/skluzd-dev-setup.sh vllm sb@gpu.example.com 2022 18000 localhost 8000
 
 set -eu
 

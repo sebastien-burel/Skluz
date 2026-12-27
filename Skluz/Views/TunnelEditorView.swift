@@ -363,7 +363,7 @@ struct TunnelEditorView: View {
     TunnelEditorView(
         initial: nil,
         configHosts: [
-            SSHConfigHost(aliasOrPattern: "dgx", hostname: "dgx.haruni.net",
+            SSHConfigHost(aliasOrPattern: "dgx", hostname: "gpu.example.com",
                           user: "sb", port: 2022, identityFile: "~/.ssh/id_ed25519")
         ],
         system: SystemTunnelsModel(),

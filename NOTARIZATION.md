@@ -36,7 +36,7 @@ le forcer) ; la version vient de `MARKETING_VERSION`.
 - Stocker une fois pour toutes dans le trousseau :
   ```sh
   xcrun notarytool store-credentials "skluz-notary" \
-    --apple-id "sebastien@burel.net" \
+    --apple-id "<apple-id>" \
     --team-id 82FW35VV68 \
     --password "<mot-de-passe-application>"
   ```

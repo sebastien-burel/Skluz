@@ -7,10 +7,10 @@ struct HostKeysTests {
 
     /// Real-shaped ssh-keyscan output: comments, a duplicate, an unknown type.
     private let keyscanOutput = """
-    # dgx.haruni.net:2022 SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20
-    [dgx.haruni.net]:2022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C7okWi0dh2l9GKJl
-    [dgx.haruni.net]:2022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C7okWi0dh2l9GKJl
-    [dgx.haruni.net]:2022 ssh-dss AAAAB3NzaC1kc3MAAACBAP
+    # gpu.example.com:2022 SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20
+    [gpu.example.com]:2022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPx0tIA6zR0coQC+1xsgxRZC36ez6IDJaflnAAnYQIJ
+    [gpu.example.com]:2022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPx0tIA6zR0coQC+1xsgxRZC36ez6IDJaflnAAnYQIJ
+    [gpu.example.com]:2022 ssh-dss AAAAB3NzaC1kc3MAAACBAP
     """
 
     private func makeLayout() throws -> SystemPaths {
@@ -32,8 +32,8 @@ struct HostKeysTests {
     }
 
     @Test func patternFollowsKnownHostsSyntax() {
-        #expect(HostKeys.pattern(host: "dgx.haruni.net", port: 22) == "dgx.haruni.net")
-        #expect(HostKeys.pattern(host: "dgx.haruni.net", port: 2022) == "[dgx.haruni.net]:2022")
+        #expect(HostKeys.pattern(host: "gpu.example.com", port: 22) == "gpu.example.com")
+        #expect(HostKeys.pattern(host: "gpu.example.com", port: 2022) == "[gpu.example.com]:2022")
     }
 
     @Test func trustAppendsOnceAndKeeps644() throws {
@@ -41,11 +41,11 @@ struct HostKeysTests {
         defer { try? FileManager.default.removeItem(at: paths.baseDirectory.deletingLastPathComponent()) }
         let key = try #require(HostKeys.parse(keyscanOutput).first)
 
-        try HostKeys.trust(type: key.type, key: key.key, host: "dgx.haruni.net", port: 2022, paths, ownership: .current)
-        try HostKeys.trust(type: key.type, key: key.key, host: "dgx.haruni.net", port: 2022, paths, ownership: .current)
+        try HostKeys.trust(type: key.type, key: key.key, host: "gpu.example.com", port: 2022, paths, ownership: .current)
+        try HostKeys.trust(type: key.type, key: key.key, host: "gpu.example.com", port: 2022, paths, ownership: .current)
 
         let content = try String(contentsOf: paths.knownHostsFile, encoding: .utf8)
-        #expect(content == "[dgx.haruni.net]:2022 ssh-ed25519 \(key.key)\n")
+        #expect(content == "[gpu.example.com]:2022 ssh-ed25519 \(key.key)\n")
         var info = stat()
         lstat(paths.knownHostsFile.path(percentEncoded: false), &info)
         #expect(info.st_mode & 0o777 == 0o644)
@@ -56,10 +56,10 @@ struct HostKeysTests {
         let paths = try makeLayout()
         defer { try? FileManager.default.removeItem(at: paths.baseDirectory.deletingLastPathComponent()) }
         let key = try #require(HostKeys.parse(keyscanOutput).first)
-        try HostKeys.trust(type: key.type, key: key.key, host: "dgx.haruni.net", port: 2022, paths, ownership: .current)
+        try HostKeys.trust(type: key.type, key: key.key, host: "gpu.example.com", port: 2022, paths, ownership: .current)
 
         let output = try ToolRunner.run("/usr/bin/ssh-keygen",
-                                        ["-F", "[dgx.haruni.net]:2022", "-f", paths.knownHostsFile.path(percentEncoded: false)])
+                                        ["-F", "[gpu.example.com]:2022", "-f", paths.knownHostsFile.path(percentEncoded: false)])
         #expect(output.status == 0)
     }
 
@@ -89,7 +89,7 @@ struct HostKeysTests {
 
     @Test func classifiesHostKeyFailures() {
         #expect(HostKeys.failure(inLog: [
-            "No ED25519 host key is known for [dgx.haruni.net]:2022 and you have requested strict checking.",
+            "No ED25519 host key is known for [gpu.example.com]:2022 and you have requested strict checking.",
             "Host key verification failed."
         ]) == .hostKeyUnknown)
         #expect(HostKeys.failure(inLog: [

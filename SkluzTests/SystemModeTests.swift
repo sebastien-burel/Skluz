@@ -8,7 +8,7 @@ struct SystemModeDraftTests {
 
     private func sessionDraft() -> TunnelDraft {
         var draft = TunnelDraft(from: TunnelConfig(
-            name: "vLLM", type: .localForward, host: "dgx.haruni.net", user: "sb", port: 2022,
+            name: "vLLM", type: .localForward, host: "gpu.example.com", user: "sb", port: 2022,
             keyRef: .path("~/.ssh/id_ed25519"), localPort: 8000, remoteHost: "localhost", remotePort: 8000,
             proxyJump: "bastion", extraArgs: ["-v"], autoStart: true, autoRestart: true))
         draft.mode = .system

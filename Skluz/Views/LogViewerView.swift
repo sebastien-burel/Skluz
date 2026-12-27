@@ -108,7 +108,7 @@ struct LogViewerView: View {
 
 #Preview {
     LogViewerView(
-        tunnel: TunnelConfig(name: "ComfyUI", type: .localForward, host: "dgx.haruni.net",
+        tunnel: TunnelConfig(name: "ComfyUI", type: .localForward, host: "gpu.example.com",
                              localPort: 8188, remoteHost: "localhost", remotePort: 8188),
         viewModel: TunnelsViewModel(
             store: TunnelStore(),
